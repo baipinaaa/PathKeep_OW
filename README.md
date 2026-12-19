@@ -31,6 +31,16 @@ npm run tauri build
 
 Windows 安装包使用 NSIS / MSI 目标（见 `src-tauri/tauri.conf.json`）。
 
+## Release 与便携版
+
+GitHub Actions 在推送 `v*` 标签时自动构建并发布正式版 Release，包含：
+
+- NSIS 安装包：`PathKeep.Lite_<版本>_x64-setup.exe`
+- MSI 安装包：`PathKeep.Lite_<版本>_x64_en-US.msi`
+- 便携版：`PathKeep.Lite_<版本>_x64-portable.zip`
+
+便携版无需安装，解压后直接运行 `PathKeep.Lite.exe` 即可；需要系统已安装 Microsoft Edge WebView2 Runtime（Windows 11 自带）。便携版的数据仍保存在 `%LOCALAPPDATA%\com.yi-ting.pathkeeplite`，不会写入压缩包解压目录。
+
 ## 本地数据位置
 
 应用通过 Tauri 的 `app_local_data_dir()` 保存数据，Windows 下通常位于：

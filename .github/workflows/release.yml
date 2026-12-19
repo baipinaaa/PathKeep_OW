@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag, for example v0.1.0'
+        description: 'Release tag, for example v0.1.1'
         required: true
-        default: 'v0.1.0'
+        default: 'v0.1.1'
 
 permissions:
   contents: write
@@ -44,6 +44,46 @@ jobs:
       - name: Build Tauri Windows installers
         run: npm run tauri -- build --bundles nsis,msi
 
+      - name: Package portable build
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:RELEASE_TAG.TrimStart('v')
+          $stage = Join-Path $env:GITHUB_WORKSPACE "dist-portable/PathKeep.Lite_${version}_x64-portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+          $binary = "src-tauri/target/release/pathkeep-lite.exe"
+          if (-not (Test-Path $binary)) {
+            throw "Built executable not found: $binary"
+          }
+          Copy-Item $binary (Join-Path $stage "PathKeep.Lite.exe")
+
+          $loader = "src-tauri/target/release/WebView2Loader.dll"
+          if (Test-Path $loader) {
+            Copy-Item $loader $stage
+          }
+
+          $readmeLines = @(
+            "PathKeep Lite $version - Portable (Windows x64)"
+            ""
+            "Usage:"
+            "1. Extract this archive to any folder."
+            "2. Run PathKeep.Lite.exe."
+            ""
+            "Notes:"
+            "- Requires Microsoft Edge WebView2 Runtime (included in Windows 11)."
+            "- Local data is stored in %LOCALAPPDATA%\com.yi-ting.pathkeeplite\pathkeep_lite.db."
+            "- This portable build does not install anything or write into its own folder."
+          )
+          Set-Content -Path (Join-Path $stage "README.txt") -Value $readmeLines -Encoding UTF8
+
+          $zip = "dist-portable/PathKeep.Lite_${version}_x64-portable.zip"
+          if (Test-Path $zip) { Remove-Item -Force $zip }
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -CompressionLevel Optimal
+          Write-Host "Created portable archive: $zip"
+
       - name: Publish GitHub Release
         shell: bash
         env:
@@ -55,17 +95,36 @@ jobs:
           files=(
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
+            dist-portable/*.zip
           )
           if [ "${#files[@]}" -eq 0 ]; then
-            echo "No Windows installers were produced." >&2
+            echo "No Windows release files were produced." >&2
             exit 1
           fi
           printf 'Release files:\n%s\n' "${files[@]}"
+          notes=$(printf '%s\n' \
+            'PathKeep Lite for Windows.' \
+            '' \
+            '- Local SQLite index of Chrome, Edge, Brave, Chromium, Vivaldi and Firefox history' \
+            '- Keyword search, browser/time filters and URL details' \
+            '- Installers: NSIS setup.exe and MSI' \
+            '- Portable: extract the zip and run PathKeep.Lite.exe' \
+            '' \
+            'The portable build requires Microsoft Edge WebView2 Runtime (included in Windows 11).' \
+            'Local data is stored in %LOCALAPPDATA%\com.yi-ting.pathkeeplite.')
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --title "PathKeep Lite $RELEASE_TAG" \
+              --notes "$notes" \
+              --latest \
+              --draft=false \
+              --prerelease=false
           else
             gh release create "$RELEASE_TAG" "${files[@]}" \
               --title "PathKeep Lite $RELEASE_TAG" \
-              --notes "PathKeep Lite for Windows: local browser history search with SQLite, keyword search, time filters and URL details." \
-              --latest
+              --notes "$notes" \
+              --latest \
+              --draft=false \
+              --prerelease=false
           fi
