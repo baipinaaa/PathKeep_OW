@@ -1,6 +1,6 @@
 [package]
 name = "pathkeep-lite"
-version = "0.1.2"
+version = "0.1.3"
 description = "A lightweight local browser history search app"
 authors = ["PathKeep Lite"]
 edition = "2021"

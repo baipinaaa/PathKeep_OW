@@ -23,9 +23,11 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import * as api from './api';
 import type { BrowserSource, HistoryItem, Stats } from './types';
 import { cn } from '@/lib/cn';
+import { hasTauriGuestApi } from '@/lib/runtime';
 import { BrowserIcon } from '@/lib/browser-icons';
 import { backdropDragRegion } from '@/components/app/drag-region';
 import { Favicon } from '@/components/app/favicon';
@@ -302,6 +304,19 @@ export default function App() {
 
   const hasFilters = Boolean(browser || range !== 'all');
   const pending = queryInput.trim() !== query.trim();
+
+  useEffect(() => {
+    if (!hasTauriGuestApi()) return;
+    // 窗口默认隐藏，等 React 首次提交并绘制后再显示，避免启动时只看到透明边框。
+    const timer = window.setTimeout(() => {
+      const win = getCurrentWindow();
+      void win
+        .show()
+        .then(() => win.setFocus())
+        .catch(() => undefined);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
