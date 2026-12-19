@@ -95,9 +95,7 @@ fn backed_up_archive() -> Fixture {
     write(paths.legacy.archive.with_extension("sqlite.bak-20260101T000000Z"), b"old");
     write(paths.rust_log_path.clone(), b"log line\n");
     write(paths.schedule_dir.join("attempts").join("a.json"), b"{}");
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&outside_dir, paths.models_dir.join("external")).expect("symlink");
-    // Taking the write lock leaves its sentinel, which a wipe keeps; every wipe takes it.
+        // Taking the write lock leaves its sentinel, which a wipe keeps; every wipe takes it.
     drop(ArchiveWriteLock::acquire(&paths).expect("write lock"));
 
     Fixture {
@@ -492,33 +490,6 @@ fn a_second_wipe_settles_the_intent_an_earlier_one_left() {
     assert!(!paths.config_path.exists());
 }
 
-#[cfg(unix)]
-#[test]
-fn the_wipe_waits_for_a_process_holding_the_archive_write_lock() {
-    let fixture = backed_up_archive();
-    let paths = fixture.paths.clone();
-    let foreign = super::super::write_lock::hold_write_lock_as_foreign_process_for_test(&paths);
-
-    let wipe = std::thread::spawn({
-        let paths = paths.clone();
-        move || {
-            wipe_all_data(
-                &paths,
-                |_| Ok(WipeOutsideState::default()),
-                no_quiesce,
-                no_secrets,
-                no_schedule,
-            )
-        }
-    });
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    assert!(archive_file(&paths).exists(), "the wipe must not run under another writer");
-    assert!(paths.config_path.exists());
-
-    drop(foreign);
-    wipe.join().expect("wipe thread").expect("wipe after the lock frees");
-    assert!(!archive_file(&paths).exists());
-}
 
 // Something now stands where an entry of the trash goes back, and beside it: a store and its log
 // from somewhere else. Undoing gives back the archive the user confirmed deleting, whole: a store
@@ -709,46 +680,11 @@ fn a_pathkeep_0_5_marker_beside_a_control_deletes_nothing() {
 /// Copies `from` into `to` file by file: new files with the same bytes, the way a copy of a
 /// folder, a clone or a restore from a backup makes them. Symlinks are copied as links; sockets
 /// and the like, which no copy tool carries, are left out.
-#[cfg(unix)]
-fn copy_tree(from: &Path, to: &Path) {
-    for entry in walkdir::WalkDir::new(from) {
-        let entry = entry.unwrap();
-        let target = to.join(entry.path().strip_prefix(from).unwrap());
-        if entry.file_type().is_dir() {
-            fs::create_dir_all(&target).unwrap();
-        } else if entry.file_type().is_symlink() {
-            std::os::unix::fs::symlink(fs::read_link(entry.path()).unwrap(), &target).unwrap();
-        } else if entry.file_type().is_file() {
-            fs::copy(entry.path(), &target).unwrap();
-        }
-    }
-}
 
 // A wipe cut short, and a copy of the folder made before the next start (a backup of the folder
 // restored somewhere else, a clone). The copy holds the same control, intent and trash, files of
 // its own with the same bytes. It is the same folder to the record, and undoing the wipe there
 // gives the copy its archive back; the folder itself gets its own back too.
-#[cfg(unix)]
-#[test]
-fn a_copy_of_the_folder_made_during_a_wipe_gets_its_archive_back() {
-    for cut in BEFORE_COMMIT {
-        let fixture = backed_up_archive();
-        let paths = &fixture.paths;
-        let before = file_contents_under(&paths.app_root);
-        crash_at(paths, &WipeOutsideState::default(), cut);
-        let copy = project_paths_with_root(&fixture._dir.path().join("copy"));
-        copy_tree(&paths.app_root, &copy.app_root);
-
-        assert_eq!(next_start(&copy), Some(SettledWipe::RolledBack), "{cut}");
-        assert_same_files(
-            &file_contents_under(&copy.app_root),
-            &before,
-            &format!("{cut}: the copy"),
-        );
-        assert_eq!(next_start(paths), Some(SettledWipe::RolledBack), "{cut}");
-        assert_same_files(&file_contents_under(&paths.app_root), &before, cut);
-    }
-}
 
 // A wipe the user confirmed for one archive, cut short, and another archive's control in the
 // folder by the next start (restored from a backup, imported, carried in): the record does not
@@ -968,41 +904,11 @@ fn a_commit_that_reports_an_error_is_left_to_the_next_start() {
 // and in the trash. Deleting the one in the trash would free data the archive still uses: undoing
 // deletes nothing that stood in an entry's place, and the trash that holds the other name is kept.
 // A hard link stands in for the two names.
-#[cfg(unix)]
-#[test]
-fn an_entry_under_two_names_after_a_cut_move_keeps_both() {
-    use std::os::unix::fs::MetadataExt;
-    let fixture = backed_up_archive();
-    let paths = &fixture.paths;
-    let original = fs::read(archive_file(paths)).unwrap();
-    crash_at(paths, &WipeOutsideState::default(), "wipe-moved");
-    let [trash] = <[PathBuf; 1]>::try_from(trashes(paths)).expect("one trash");
-    fs::hard_link(trash.join("archive/history-vault.db"), archive_file(paths)).unwrap();
-
-    assert_eq!(next_start(paths), Some(SettledWipe::RolledBack));
-    assert_eq!(fs::read(archive_file(paths)).unwrap(), original);
-    assert_eq!(fs::metadata(archive_file(paths)).unwrap().nlink(), 2, "a name was deleted");
-    assert_eq!(trashes(paths).len(), 1, "the trash holding the other name is kept");
-}
 
 // A target that cannot be looked at (a disk error, a permission) is not one that is not there.
 // Taken for absent, it would be left out of the record, stay in place while the rest moved, and be
 // moved out as something the wipe did not record when the wipe is undone: the archive would come
 // back without it, and nothing would say where it went.
-#[cfg(unix)]
-#[test]
-fn a_target_that_cannot_be_looked_at_is_not_taken_for_one_that_is_not_there() {
-    use std::os::unix::fs::PermissionsExt;
-    let fixture = backed_up_archive();
-    let paths = &fixture.paths;
-    let folder = paths.app_root.join("archive");
-    let mode = fs::metadata(&folder).unwrap().permissions().mode();
-    // Readable, so its entries are listed, but not searchable, so none of them can be looked at.
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o600)).unwrap();
-    let listed = wipe_targets(paths);
-    fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
-    assert!(listed.is_err(), "{listed:?}");
-}
 
 // A store's main file and its companions (`-wal`, `-shm`) are one database: SQLite reads a main
 // with whatever log lies beside it. The wipe moves the main first and the undo puts it back last,
@@ -1229,27 +1135,6 @@ fn an_undo_without_a_control_puts_the_stamped_one_back_before_anything_moves() {
 // The record names every target, and a name it cannot hold the same way on every system (here a
 // backslash, a separator on Windows) would be read back as another path after a crash. The wipe
 // stops before it records or moves anything, and everything is as it was.
-#[cfg(unix)]
-#[test]
-fn a_name_the_record_cannot_hold_stops_the_wipe_before_anything_moves() {
-    let fixture = backed_up_archive();
-    let paths = &fixture.paths;
-    fs::write(paths.app_root.join("archive/notes\\2026.txt"), b"a file of the user's").unwrap();
-    let before = file_contents_under(&paths.app_root);
-    let secrets = WipeOutsideState::from_config(&fixture.config, None);
-    let error = wipe_all_data(
-        paths,
-        |_| Ok(secrets.clone()),
-        no_quiesce,
-        |_| panic!("nothing is cleared while nothing is deleted"),
-        no_schedule,
-    )
-    .expect_err("refused");
-    assert!(format!("{error:#}").contains("notes\\2026.txt"), "{error:#}");
-    assert!(!data_wipe_interrupted(paths));
-    assert!(trashes(paths).is_empty());
-    assert_same_files(&file_contents_under(&paths.app_root), &before, "refused");
-}
 
 // An intent naming its targets with Windows's separator is not read as one file with a backslash
 // in its name: it does not decode, and nothing moves.

@@ -5,11 +5,10 @@
 //! The explicitly selected root must not be a symlink. Ambient ancestors may be
 //! OS aliases (for example macOS `/var`); they are resolved before establishing
 //! authority. Descendant symlinks are rejected. A selected file authorizes only
-//! itself, with its parent used as the traversal anchor. Unix opens each relative
-//! component through directory descriptors with `O_NOFOLLOW`. Windows validates
+//! itself, with its parent used as the traversal anchor. Windows validates
 //! reparse points before and after opening, but std does not expose a comparable
 //! descriptor-relative traversal; hostile concurrent directory replacement is a
-//! remaining platform limitation, not a promised security boundary.
+//! remaining limitation, not a promised security boundary.
 
 use std::{
     fs::{self, File, Metadata, OpenOptions},
@@ -44,10 +43,6 @@ pub(super) struct FileMark {
     len: u64,
     modified: Option<SystemTime>,
     created: Option<SystemTime>,
-    #[cfg(unix)]
-    identity: (u64, u64),
-    #[cfg(unix)]
-    changed: (i64, i64),
 }
 
 impl FileMark {
@@ -56,16 +51,10 @@ impl FileMark {
     }
 
     fn from(metadata: &Metadata) -> Self {
-        #[cfg(unix)]
-        use std::os::unix::fs::MetadataExt;
         Self {
             len: metadata.len(),
             modified: metadata.modified().ok(),
             created: metadata.created().ok(),
-            #[cfg(unix)]
-            identity: (metadata.dev(), metadata.ino()),
-            #[cfg(unix)]
-            changed: (metadata.ctime(), metadata.ctime_nsec()),
         }
     }
 }
@@ -94,7 +83,6 @@ pub(super) fn matches_witness(path: &Path, witness: &Metadata) -> bool {
 
 /// Windows path metadata lacks the stable file ID available on an open handle.
 /// Make its final handle comparison only after SQLite released the source.
-#[cfg(windows)]
 pub(super) fn matches_released_witness(path: &Path, witness: &same_file::Handle) -> bool {
     same_file::Handle::from_path(path).is_ok_and(|current| &current == witness)
 }
@@ -114,12 +102,6 @@ pub(crate) fn root_readable(path: &Path) -> bool {
     }
     let mut options = OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
-    }
-    #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         // Directory handles require BACKUP_SEMANTICS; OPEN_REPARSE_POINT keeps
@@ -316,14 +298,7 @@ pub fn ensure_source_path(path: &Path, root: &Path) -> Result<PathBuf> {
 }
 
 pub(super) fn grant_suffix<'a>(candidate: &'a Path, grant: &Path) -> Option<&'a Path> {
-    #[cfg(windows)]
-    {
-        super::windows_paths::suffix(candidate, grant)
-    }
-    #[cfg(not(windows))]
-    {
-        candidate.strip_prefix(grant).ok()
-    }
+    super::windows_paths::suffix(candidate, grant)
 }
 
 fn authorize(path: &Path, root: &Path) -> Result<AuthorizedPath> {
@@ -420,13 +395,10 @@ fn absolute(path: &Path) -> Result<PathBuf> {
 }
 
 fn reject_link(metadata: &Metadata) -> Result<()> {
-    #[cfg(windows)]
     let reparse = {
         use std::os::windows::fs::MetadataExt;
         metadata.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT
     };
-    #[cfg(not(windows))]
-    let reparse = false;
     if metadata.file_type().is_symlink() || reparse {
         Err(Error::InvalidInput("source symlinks and reparse points are not followed".into()))
     } else {
@@ -435,15 +407,7 @@ fn reject_link(metadata: &Metadata) -> Result<()> {
 }
 
 fn same_identity(left: &Metadata, right: &Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        left.dev() == right.dev() && left.ino() == right.ino()
-    }
-    #[cfg(not(unix))]
-    {
-        left.file_type() == right.file_type() && left.created().ok() == right.created().ok()
-    }
+    left.file_type() == right.file_type() && left.created().ok() == right.created().ok()
 }
 
 pub(super) fn matches_facts(path: &Path, root: &Path, expected: Option<&str>, facts: &str) -> bool {
@@ -473,57 +437,6 @@ fn open_authorized(authorized: &AuthorizedPath, expected: Option<&str>) -> Resul
     Ok(input)
 }
 
-#[cfg(unix)]
-fn open_regular(authorized: &AuthorizedPath, expected: Option<&str>) -> Result<File> {
-    use std::{
-        ffi::CString,
-        os::{
-            fd::{AsRawFd, FromRawFd},
-            unix::{ffi::OsStrExt, fs::OpenOptionsExt},
-        },
-    };
-    let mut directory = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(&authorized.root)?;
-    if let Some(expected) = expected
-        && super::grant::file_identity(&directory)? != expected
-    {
-        return Err(changed("approved directory was replaced"));
-    }
-    let relative = authorized
-        .path
-        .strip_prefix(&authorized.root)
-        .map_err(|_| Error::InvalidInput("source path escaped its traversal root".into()))?;
-    let mut components = relative.components().peekable();
-    while let Some(component) = components.next() {
-        let Component::Normal(name) = component else {
-            return Err(Error::InvalidInput("invalid relative source path".into()));
-        };
-        let name = CString::new(name.as_bytes())
-            .map_err(|_| Error::InvalidInput("source path contains a NUL byte".into()))?;
-        let last = components.peek().is_none();
-        let flags = libc::O_RDONLY
-            | libc::O_NOFOLLOW
-            | libc::O_CLOEXEC
-            | if last { libc::O_NONBLOCK } else { libc::O_DIRECTORY };
-        // SAFETY: directory owns a live directory descriptor; name is a valid
-        // NUL-terminated component. The returned descriptor is owned below.
-        let descriptor = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags) };
-        if descriptor < 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        // SAFETY: successful openat returned a new descriptor not owned elsewhere.
-        let opened = unsafe { File::from_raw_fd(descriptor) };
-        if last {
-            return Ok(opened);
-        }
-        directory = opened;
-    }
-    Err(Error::InvalidInput("source path has no file component".into()))
-}
-
-#[cfg(not(unix))]
 fn open_regular(authorized: &AuthorizedPath, expected: Option<&str>) -> Result<File> {
     if let Some(expected) = expected {
         let root = super::directory_handle(&authorized.root)?;
@@ -534,7 +447,6 @@ fn open_regular(authorized: &AuthorizedPath, expected: Option<&str>) -> Result<F
             .ok_or_else(|| Error::InvalidInput("source escaped the approved directory".into()))?;
         let mut options = cap_primitives::fs::OpenOptions::new();
         options.read(true);
-        #[cfg(windows)]
         {
             use cap_primitives::fs::OpenOptionsExt;
             options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
@@ -545,7 +457,6 @@ fn open_regular(authorized: &AuthorizedPath, expected: Option<&str>) -> Result<F
     }
     let mut options = OpenOptions::new();
     options.read(true);
-    #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         options.custom_flags(0x00200000);

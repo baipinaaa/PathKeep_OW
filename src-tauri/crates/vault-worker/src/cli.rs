@@ -6,8 +6,8 @@ use anyhow::Result;
 use serde_json::json;
 use vault_owner_ipc::{Client, Request};
 
-/// The output of the native schedule's runs (`--due-only`), which launchd appends to for good
-/// (`vault-platform`'s macOS plan), kept bounded. Trimming is best effort: the backup runs anyway.
+/// The output of the native schedule's runs (`--due-only`), which Task Scheduler captures,
+/// kept bounded. Trimming is best effort: the backup runs anyway.
 fn cap_schedule_logs() {
     let Ok(paths) = vault_core::project_paths() else { return };
     let logs = paths.artifact_path(vault_layout::ArtifactId::ScheduleLogs);

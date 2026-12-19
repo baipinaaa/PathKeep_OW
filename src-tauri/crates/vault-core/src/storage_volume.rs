@@ -41,32 +41,6 @@ pub(crate) fn require_handoff_volume(root: &Path, package: &Path) -> anyhow::Res
     Ok(())
 }
 
-#[cfg(unix)]
-fn volume_id(path: &Path) -> io::Result<u64> {
-    use std::os::unix::fs::MetadataExt;
-    Ok(fs::metadata(path)?.dev() as u64)
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn is_fat(path: &Path) -> io::Result<bool> {
-    use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
-    let mut info = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: statfs initializes info on success and the pathname lives through the call.
-    if unsafe { libc::statfs(path.as_ptr(), info.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let info = unsafe { info.assume_init() };
-    #[cfg(target_os = "macos")]
-    {
-        let name = unsafe { std::ffi::CStr::from_ptr(info.f_fstypename.as_ptr()) };
-        Ok(matches!(name.to_bytes(), b"msdos" | b"exfat"))
-    }
-    #[cfg(target_os = "linux")]
-    Ok(matches!(info.f_type as u32, 0x4d44 | 0x2011_bab0))
-}
-
-#[cfg(windows)]
 fn windows_volume(path: &Path) -> io::Result<(u32, String)> {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::{
@@ -98,11 +72,9 @@ fn windows_volume(path: &Path) -> io::Result<(u32, String)> {
     ))
 }
 
-#[cfg(windows)]
 fn volume_id(path: &Path) -> io::Result<u64> {
     Ok(windows_volume(path)?.0.into())
 }
-#[cfg(windows)]
 fn is_fat(path: &Path) -> io::Result<bool> {
     Ok(matches!(windows_volume(path)?.1.to_ascii_uppercase().as_str(), "FAT" | "FAT32" | "EXFAT"))
 }

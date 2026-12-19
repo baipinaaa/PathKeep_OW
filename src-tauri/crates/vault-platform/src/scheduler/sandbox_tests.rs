@@ -1,18 +1,16 @@
 //! Tests for the debug scheduler sandbox (`crate::sandbox`).
 //!
 //! Each test walks a whole apply → status → remove cycle through the public
-//! scheduler API with the sandbox on, and checks the failure modes listed in
-//! the sandbox module header: no native call, no file outside the sandbox,
-//! status reading what apply wrote, and state that survives between calls.
+//! scheduler API with the sandbox on, and checks that no native Task Scheduler
+//! call is made and no state lands outside the sandbox.
 //! The round trips need a debug build. That a release build ignores the
 //! sandbox is checked in `crate::sandbox`.
 
-// Most helpers serve the debug-only round trips.
 #![cfg_attr(not(debug_assertions), allow(unused_imports, dead_code))]
 
 use super::*;
-use crate::sandbox::{LAUNCHD_LOADED_SUBDIR, SANDBOX_DIR_ENV, TASK_SCHEDULER_SUBDIR};
-use crate::test_support::{TEST_LAUNCH_AGENTS_DIR_ENV, env_lock, restore_env_var};
+use crate::sandbox::{SANDBOX_DIR_ENV, TASK_SCHEDULER_SUBDIR};
+use crate::test_support::{env_lock, restore_env_var};
 use std::ffi::OsString;
 use tempfile::tempdir;
 
@@ -20,7 +18,6 @@ use tempfile::tempdir;
 struct EnvVars(Vec<(&'static str, Option<OsString>)>);
 
 impl EnvVars {
-    /// The native-counter sanity check needs both sandbox selectors absent temporarily.
     fn remove(names: &[&'static str]) -> Self {
         let saved = names.iter().map(|name| (*name, std::env::var_os(name))).collect();
         for name in names {
@@ -50,67 +47,12 @@ fn params() -> ScheduleParameters {
     ScheduleParameters { due_after_hours: 72.0, check_interval_hours: 6.0 }
 }
 
-fn assert_inside(path: &str, root: &Path) {
-    assert!(Path::new(path).starts_with(root), "{path} escaped the sandbox {}", root.display());
-}
-
-#[test]
-#[cfg(debug_assertions)]
-fn macos_sandbox_round_trip_never_reaches_launchd_or_the_real_agents_dir() {
-    let _guard = env_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let dir = tempdir().expect("tempdir");
-    let sandbox = dir.path().join("sandbox");
-    // Decoys: if any step fell back to the older override or the native layer,
-    // files would land in `decoy-agents` or the test stand-in for launchctl
-    // would fail apply.
-    let decoy_agents = dir.path().join("decoy-agents");
-    let _env = EnvVars::set(&[
-        (SANDBOX_DIR_ENV, sandbox.as_os_str()),
-        (TEST_LAUNCH_AGENTS_DIR_ENV, decoy_agents.as_os_str()),
-    ]);
-    let paths = vault_core::config::project_paths_with_root(&dir.path().join("project"));
-    let executable = Path::new("/tmp/pathkeep-desktop");
-    let native_calls_before = native_call_count();
-
-    let plan = preview_schedule(Some("macos"), executable, &paths, &params()).expect("plan");
-    let applied = apply_schedule(&plan, &paths).expect("apply");
-    assert!(applied.applied, "{}", applied.message);
-    assert_eq!(applied.files.len(), 1);
-    assert_inside(&applied.files[0], &sandbox);
-    assert!(sandbox.join(LAUNCHD_LOADED_SUBDIR).join(&plan.label).is_file());
-
-    // A separate call sees what apply left behind: state is on disk.
-    let installed = schedule_status(Some("macos"), executable, &paths, &params()).expect("status");
-    assert_eq!(installed.install_state, "installed");
-    assert_eq!(installed.detected_files.len(), 1);
-    assert_inside(&installed.detected_files[0], &sandbox);
-
-    // Real status parsing still runs: a drifted plist reads as a mismatch.
-    std::fs::write(&applied.files[0], "<plist/>").expect("drift plist");
-    let drifted = schedule_status(Some("macos"), executable, &paths, &params()).expect("status");
-    assert_eq!(drifted.install_state, "mismatch");
-
-    let removed = remove_schedule(&plan, &paths).expect("remove");
-    assert!(removed.applied);
-    assert!(!Path::new(&applied.files[0]).exists());
-    assert!(!sandbox.join(LAUNCHD_LOADED_SUBDIR).join(&plan.label).exists());
-    let after = schedule_status(Some("macos"), executable, &paths, &params()).expect("status");
-    assert_eq!(after.install_state, "not-installed");
-
-    let repaired = repair_schedule(&plan, &paths).expect("repair");
-    assert!(!repaired.applied);
-
-    assert!(!decoy_agents.exists(), "the older LaunchAgents override was used");
-    assert_eq!(native_call_count(), native_calls_before, "a native launchd call happened");
-}
-
 #[test]
 #[cfg(debug_assertions)]
 fn windows_sandbox_round_trip_never_reaches_schtasks() {
     let _guard = env_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let dir = tempdir().expect("tempdir");
     let sandbox = dir.path().join("sandbox");
-    // Decoy: the test stand-in for schtasks fails every call.
     let _env = EnvVars::set(&[(SANDBOX_DIR_ENV, sandbox.as_os_str())]);
     let paths = vault_core::config::project_paths_with_root(&dir.path().join("project"));
     let executable = Path::new("C:/Program Files/PathKeep/pathkeep-desktop.exe");
@@ -155,7 +97,7 @@ fn without_the_sandbox_scheduler_calls_go_to_the_native_layer() {
 }
 
 /// A run that moved its project root but forgot the sandbox must not read or
-/// change the real scheduler or login item (`crate::sandbox` failure mode 7).
+/// change the real scheduler (`crate::sandbox` failure mode 7).
 #[test]
 #[cfg(debug_assertions)]
 fn moved_project_root_without_a_sandbox_never_reaches_the_native_scheduler() {
@@ -163,37 +105,26 @@ fn moved_project_root_without_a_sandbox_never_reaches_the_native_scheduler() {
     let _guard = env_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let dir = tempdir().expect("tempdir");
     let project = dir.path().join("project");
-    // Decoy: if status fell through to the older override, it would read here.
-    let decoy_agents = dir.path().join("decoy-agents");
     let original_sandbox = std::env::var_os(SANDBOX_DIR_ENV);
     unsafe { std::env::remove_var(SANDBOX_DIR_ENV) };
-    let _env = EnvVars::set(&[
-        (PROJECT_ROOT_OVERRIDE_ENV, project.as_os_str()),
-        (TEST_LAUNCH_AGENTS_DIR_ENV, decoy_agents.as_os_str()),
-    ]);
+    let _env = EnvVars::set(&[(PROJECT_ROOT_OVERRIDE_ENV, project.as_os_str())]);
     let paths = vault_core::config::project_paths_with_root(&project);
-    let executable = Path::new("/tmp/pathkeep-desktop");
+    let executable = Path::new("C:/Program Files/PathKeep/pathkeep-desktop.exe");
     let native_calls_before = native_call_count();
 
-    let plan = preview_schedule(Some("macos"), executable, &paths, &params()).expect("preview");
+    let plan = preview_schedule(Some("windows"), executable, &paths, &params()).expect("preview");
     let refused = [
-        schedule_status(Some("macos"), executable, &paths, &params()).map(|_| ()),
         schedule_status(Some("windows"), executable, &paths, &params()).map(|_| ()),
         apply_schedule(&plan, &paths).map(|_| ()),
         remove_schedule(&plan, &paths).map(|_| ()),
         repair_schedule(&plan, &paths).map(|_| ()),
-        crate::login_item::login_item_store().map(|_| ()),
     ];
-    // Linux setup is manual: nothing native is touched, so status still works.
-    let linux = schedule_status(Some("linux"), executable, &paths, &params());
     restore_env_var(SANDBOX_DIR_ENV, original_sandbox.as_deref());
 
     for result in refused {
         let message = result.expect_err("must refuse").to_string();
         assert!(message.contains(SANDBOX_DIR_ENV), "{message}");
     }
-    assert_eq!(linux.expect("linux status").install_state, "manual-review");
-    assert!(!decoy_agents.exists(), "status read a LaunchAgents folder");
     assert!(!paths.audit_repo_path.join("scheduler").exists(), "an audit file was written");
     assert_eq!(native_call_count(), native_calls_before, "a native scheduler call happened");
 }

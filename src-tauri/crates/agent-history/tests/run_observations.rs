@@ -11,8 +11,6 @@ mod support;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
-#[cfg(unix)]
-use std::path::PathBuf;
 use support::fixtures::pi;
 use support::harness::{canonical_root as base, folders};
 use support::native::*;
@@ -79,58 +77,6 @@ fn each_run_records_whether_a_source_was_seen() {
     case.equal("seen again: not only in the archive", again, json!(false));
 }
 
-#[cfg(unix)]
-#[test]
-fn an_unreadable_root_changes_nothing_about_its_sources() {
-    use std::os::unix::fs::PermissionsExt;
-    struct Restore(PathBuf);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
-        }
-    }
-    let mut case = Case::new("contract-unreadable-root");
-    let vanishing = case.root.join("pi-vanishing");
-    let locked = case.root.join("pi-locked");
-    pi(&vanishing, "/synthetic/one", "pi-vanishing", "vanishingneedle");
-    pi(&locked, "/synthetic/two", "pi-locked", "lockedneedle");
-    case.fixture(json!({"seed":"contract-unreadable-root-v1","private_data":false}));
-    let mut sources = source_arg("pi", &vanishing);
-    sources.extend(source_arg("pi", &locked));
-    case.init();
-    let report = backup(&mut case, &sources);
-    case.equal("backup captures both files", report["captured"].clone(), json!(2));
-    let before = case.source_index();
-
-    fs::rename(&vanishing, case.root.join("pi-moved-away")).unwrap();
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
-    let _restore = Restore(locked.clone());
-    let report = backup(&mut case, &sources);
-    let unreadable = report["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|issue| issue["code"] == json!("root_unreadable"))
-        .count();
-    case.equal("both roots are reported as root-unreadable", json!(unreadable), json!(2));
-    let after = case.source_index();
-    for (id, source) in &before {
-        case.truth("last_seen_at was recorded", !source["last_seen_at"].is_null());
-        case.equal(
-            "an unreadable root sets no missing_since",
-            after[id]["missing_since"].clone(),
-            Value::Null,
-        );
-        case.equal(
-            "nor moves last_seen_at",
-            after[id]["last_seen_at"].clone(),
-            source["last_seen_at"].clone(),
-        );
-    }
-    for item in case.conversations() {
-        case.equal("not only in the archive", item["only_in_archive"].clone(), json!(false));
-    }
-}
 
 #[test]
 fn a_path_only_in_message_text_or_tool_arguments_is_never_observed() {

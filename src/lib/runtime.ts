@@ -134,36 +134,22 @@ export function hasTauriGuestApi() {
   return hasTauriIpcBridge()
 }
 
-/**
- * Returns whether the current renderer is hosted on macOS.
- *
- * `navigator.platform` is the most reliable signal still exposed in the Tauri
- * webview (the WKWebView user agent does report "Macintosh", but platform is
- * cheaper and unambiguous). Kept defensive so the helper is safe to call before
- * first paint and inside non-DOM test contexts.
- */
+/** The desktop host is Windows-only. */
 export function isMacOsHost() {
-  if (typeof navigator === 'undefined') {
-    return false
-  }
-  const platform = navigator.platform || ''
-  const userAgent = navigator.userAgent || ''
-  return /Mac|iPhone|iPod|iPad/.test(platform) || /Mac OS X/.test(userAgent)
+  return false
 }
 
 /**
  * What stands where a system title bar would be. A desktop window never has
  * one (`back-forward-window-frame-tradeoff.md` D):
- * - `mac-overlay`: macOS. `titleBarStyle: "Overlay"` floats the traffic
- *   lights over the content, which runs up under the ~28px title strip.
- * - `drawn`: Windows and Linux. The system title bar is turned off
+ * - `drawn`: the Windows desktop window. The system title bar is turned off
  *   (`desktop_integration/window.rs`) and the app draws the window buttons.
  * - `browser`: a page in a browser, which has its own frame.
  *
  * Every screen the window can show takes its title-bar duties from this one
  * answer: where the buttons go, which room they need, what drags the window.
  */
-export type WindowFrame = 'mac-overlay' | 'drawn' | 'browser'
+export type WindowFrame = 'drawn' | 'browser'
 
 /**
  * `pathkeep-dev-desktop-window` set to `1` in the dev bridge's page makes it
@@ -186,11 +172,7 @@ let frame: WindowFrame | undefined
 /** This window's frame; it cannot change while the page lives. */
 export function windowFrame(): WindowFrame {
   frame ??=
-    hasTauriIpcBridge() || standsInForDesktopWindow()
-      ? isMacOsHost()
-        ? 'mac-overlay'
-        : 'drawn'
-      : 'browser'
+    hasTauriIpcBridge() || standsInForDesktopWindow() ? 'drawn' : 'browser'
   return frame
 }
 
@@ -199,7 +181,7 @@ export function windowFrame(): WindowFrame {
  * clear of them and of the title strip they sit in.
  */
 export function hasMacOverlayTitlebar() {
-  return windowFrame() === 'mac-overlay'
+  return false
 }
 
 /** Whether the app draws the window's minimize, maximize and close buttons. */
@@ -209,9 +191,8 @@ export function drawsWindowControls() {
 
 /**
  * How a shortcut with the platform's main modifier is written for the person
- * reading it: `⌘K` on macOS, `Ctrl+K` on Windows and Linux, where there is no
- * ⌘ key. The shortcuts themselves accept either (`app-frame.tsx`).
+ * reading it: `Ctrl+K` on Windows.
  */
 export function shortcutLabel(key: string) {
-  return isMacOsHost() ? `⌘${key}` : `Ctrl+${key}`
+  return `Ctrl+${key}`
 }

@@ -68,12 +68,6 @@ fn command(
     if [root, cwd].iter().any(|s| s.contains(['\n', '\r', '\0'])) {
         return None;
     }
-    #[cfg(not(windows))]
-    {
-        let quote = |s: &str| format!("'{}'", s.replace('\'', "'\"'\"'"));
-        Some(format!("cd {} && {}={} {} {}", quote(cwd), env, quote(root), invocation, id))
-    }
-    #[cfg(windows)]
     {
         let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
         Some(format!(

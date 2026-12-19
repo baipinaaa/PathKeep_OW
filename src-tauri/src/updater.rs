@@ -145,10 +145,7 @@ pub(crate) async fn download_and_install_app_update<R: Runtime>(
             installing_state(&version_for_install, progress.0, progress.1),
         );
     };
-    #[cfg(not(windows))]
-    let result = update.download_and_install(downloading, downloaded).await;
     // The Windows installer exits the process itself, outside ExitRequested.
-    #[cfg(windows)]
     let result = match update.download(downloading, downloaded).await {
         Err(error) => Err(error),
         Ok(bytes) => {

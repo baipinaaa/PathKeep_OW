@@ -53,12 +53,6 @@ impl Receipt {
         fs::create_dir_all(&base)?;
         ensure!(fs::symlink_metadata(&base)?.is_dir(), "rollback namespace must be a directory");
         let folder = base.join(&id);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            fs::DirBuilder::new().mode(0o700).create(&folder)?;
-        }
-        #[cfg(not(unix))]
         fs::create_dir(&folder)?;
         Ok((
             folder,

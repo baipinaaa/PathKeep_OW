@@ -3,8 +3,8 @@
 //! Every way to quit that the app gets a say in comes through [`hold_quit`]:
 //! - the window's close button while the menu bar icon is off (`window.rs`, at `CloseRequested`,
 //!   while the window is still there to ask in; with the icon on, closing only hides it);
-//! - everything that calls `AppHandle::exit`: the menu bar icon's Quit (`tray.rs`), ⌘Q
-//!   (`app_menu.rs`) and this module's own answers, at `RunEvent::ExitRequested` (`lib.rs`).
+//! - everything that calls `AppHandle::exit`: the menu bar icon's Quit (`tray.rs`)
+//!   and this module's own answers, at `RunEvent::ExitRequested` (`lib.rs`).
 //!
 //! When `vault_worker::foreground_work` lists something, the quit is held: the window comes
 //! forward and gets [`QUIT_REQUEST_EVENT`], and the person answers with [`answer_quit_request`]:

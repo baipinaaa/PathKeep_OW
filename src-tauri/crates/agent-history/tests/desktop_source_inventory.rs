@@ -73,66 +73,8 @@ fn native_metadata_only_and_cancellable() {
         inventory_root(&missing, &CancelToken::new(), |_| {}).unwrap().reason,
         Some("root-missing")
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let path = temp.path().join("denied");
-        fs::create_dir(&path).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-        let row = inventory_root(
-            &SourceRoot { harness: Harness::Pi, root: path.clone() },
-            &CancelToken::new(),
-            |_| {},
-        )
-        .unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(row.reason, Some("root-unreadable"));
     }
-}
 
-#[cfg(target_os = "linux")]
-#[test]
-fn no_source_file_or_git_directory_is_opened() {
-    // IN_OPEN fires for an open followed immediately by close, including empty
-    // files for which comparing access times alone would miss a regression.
-    use std::{
-        ffi::CString,
-        os::{
-            fd::{AsRawFd, FromRawFd, OwnedFd},
-            unix::ffi::OsStrExt,
-        },
-    };
-    let home = tempfile::tempdir().unwrap();
-    let fixture = Fixture::four_harnesses(home.path());
-    let claude = &fixture.roots[0].1;
-    support::write(&claude.join("projects/.git/config"), b"");
-    support::write(&claude.join("settings.json"), b"");
-    let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-    assert!(fd >= 0);
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    for entry in walkdir::WalkDir::new(home.path()) {
-        let entry = entry.unwrap();
-        if entry.file_type().is_file() || entry.file_name() == ".git" {
-            let path = CString::new(entry.path().as_os_str().as_bytes()).unwrap();
-            assert!(
-                unsafe { libc::inotify_add_watch(fd.as_raw_fd(), path.as_ptr(), libc::IN_OPEN) }
-                    >= 0
-            );
-        }
-    }
-    for (tool, root) in fixture.roots {
-        inventory_root(
-            &SourceRoot { harness: tool.parse().unwrap(), root },
-            &Default::default(),
-            |_| {},
-        )
-        .unwrap();
-    }
-    let mut buf = [0u8; 4096];
-    let read = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-    assert_eq!(read, -1, "preview opened a watched file or .git directory");
-    assert_eq!(std::io::Error::last_os_error().kind(), std::io::ErrorKind::WouldBlock);
-}
 
 /// Entry metadata and descendant walks must use the directory selected at the
 /// start, even if the native tool replaces its home before the walk descends.

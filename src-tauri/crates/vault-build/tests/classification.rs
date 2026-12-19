@@ -66,7 +66,6 @@ fn released_names_remain_literal_and_development_names_do_not_alias_them() {
     assert_eq!(release.bundle_identifier, "com.yi-ting.pathkeep");
     assert_eq!(release.keyring_service, "com.yi-ting.pathkeep");
     assert_eq!(release.schedule_label, "com.yi-ting.pathkeep.backup");
-    assert_eq!(release.login_item_label, "com.yi-ting.pathkeep.login");
     assert_eq!(release.autostart_name, "PathKeep");
     assert_eq!(release.windows_upgrade_code, "818daeb2-ee49-5696-a1db-bee51050939c");
     assert_eq!(
@@ -77,7 +76,6 @@ fn released_names_remain_literal_and_development_names_do_not_alias_them() {
     assert_eq!(dev.application, "pathkeep-dev");
     assert_eq!(dev.keyring_service, "com.yi-ting.pathkeep.dev");
     assert_eq!(dev.schedule_label, "com.yi-ting.pathkeep.dev.backup");
-    assert_eq!(dev.login_item_label, "com.yi-ting.pathkeep.dev.login");
     assert_eq!(dev.autostart_name, "PathKeep Dev");
     assert_ne!(dev.bundle_identifier, release.bundle_identifier);
     assert_ne!(dev.windows_upgrade_code, release.windows_upgrade_code);

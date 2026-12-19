@@ -150,10 +150,6 @@ pub(crate) fn local_path(target: &str) -> std::result::Result<PathBuf, &'static 
         if network_or_device_path(uri.path()) {
             return Err("network_or_device_path");
         }
-        #[cfg(not(windows))]
-        if windows_path(uri.path().trim_start_matches('/')) {
-            return Err("foreign_path");
-        }
         let path = uri.to_file_path().map_err(|_| "invalid_uri")?;
         if path.as_os_str().to_string_lossy().contains('\0') {
             return Err("invalid_uri");
@@ -165,10 +161,6 @@ pub(crate) fn local_path(target: &str) -> std::result::Result<PathBuf, &'static 
             return Err("alternate_stream");
         }
         return Ok(path);
-    }
-    #[cfg(not(windows))]
-    if windows_path(target) {
-        return Err("foreign_path");
     }
     // A colon after an ASCII scheme is not a native relative path. On Windows
     // drive letters are handled by Path; network/device references are never used.
@@ -225,12 +217,6 @@ fn within_root(candidate: &Path, declared: &Path, canonical: &Path, is_file: boo
         super::files::grant_suffix(candidate, root)
             .is_some_and(|suffix| !is_file || suffix.as_os_str().is_empty())
     })
-}
-
-#[cfg(not(windows))]
-fn windows_path(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
 fn opaque_identity(value: &str) -> bool {

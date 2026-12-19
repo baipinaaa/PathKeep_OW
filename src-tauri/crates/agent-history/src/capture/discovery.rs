@@ -60,20 +60,8 @@ impl Discovery<'_> {
     /// Use its pinned directory to stat the leaf without following ancestors'
     /// symlinks. Windows obtains change time through the normal handle probe.
     pub(super) fn matches_pinned_facts(&self, path: &Path, expected: &str) -> Option<bool> {
-        #[cfg(unix)]
-        {
-            self.root.as_ref()?;
-            Some(
-                self.metadata(path)
-                    .and_then(|m| super::files::facts::Facts::from_pinned(&m))
-                    .is_ok_and(|f| f.encode() == expected),
-            )
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = (path, expected);
-            None
-        }
+        let _ = (path, expected);
+        None
     }
 
     fn descendant(pinned: &Handle, relative: &Path) -> io::Result<fs::File> {

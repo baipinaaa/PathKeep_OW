@@ -49,10 +49,7 @@ on:
         type: choice
         options:
           - all
-          - linux-windows
-          - linux
           - windows
-          - macos
       unsigned_preview:
         description: Build unsigned bundles without updater artifacts; use this for the Windows release path.
         required: true
@@ -136,13 +133,7 @@ jobs:
           import json
           import os
 
-          platform_sets = {
-              "all": {"macos", "windows", "linux"},
-              "linux-windows": {"linux", "windows"},
-              "linux": {"linux"},
-              "windows": {"windows"},
-              "macos": {"macos"},
-          }
+          platform_sets = {"all": {"windows"}, "windows": {"windows"}}
           selected = os.environ.get("INPUT_PLATFORMS") or "all"
           if selected not in platform_sets:
               raise SystemExit(f"Unsupported platforms input: {selected}")
@@ -152,32 +143,11 @@ jobs:
           # crates between the two builds only when the app's lands in the same target folder.
           targets = [
               {
-                  "label": "macOS Apple Silicon",
-                  "platform": "macos",
-                  "os": "macos-latest",
-                  "rust_targets": "aarch64-apple-darwin",
-                  "args": "--target aarch64-apple-darwin",
-              },
-              {
-                  "label": "macOS Intel",
-                  "platform": "macos",
-                  "os": "macos-latest",
-                  "rust_targets": "x86_64-apple-darwin",
-                  "args": "--target x86_64-apple-darwin",
-              },
-              {
                   "label": "Windows",
                   "platform": "windows",
                   "os": "windows-latest",
                   "rust_targets": "",
                   "args": "--target x86_64-pc-windows-msvc",
-              },
-              {
-                  "label": "Linux",
-                  "platform": "linux",
-                  "os": "ubuntu-22.04",
-                  "rust_targets": "",
-                  "args": "--target x86_64-unknown-linux-gnu",
               },
           ]
           include = [target for target in targets if target["platform"] in platform_sets[selected]]
@@ -465,14 +435,6 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --clobber
 
-      - name: Upload checksum workflow artifact
-        if: steps.manifest_guard.outputs.already_published != 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-manifests
-          path: |
-            dist/release/SHA256SUMS.txt
-            dist/release/RELEASE-MANIFEST.json
 
   publish-release:
     name: Verify or publish reviewed release

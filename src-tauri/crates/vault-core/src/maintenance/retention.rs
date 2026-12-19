@@ -321,7 +321,6 @@ fn remove_path(path: &Path) -> Result<(u64, usize)> {
         vault_fs::remove_dir(path)?;
         return Ok(totals);
     }
-    #[cfg(windows)]
     if std::os::windows::fs::FileTypeExt::is_symlink_dir(&metadata.file_type()) {
         // Windows keeps a link to a folder as a folder entry, which `remove_file` refuses.
         vault_fs::remove_dir(path)?;

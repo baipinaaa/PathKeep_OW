@@ -7,20 +7,18 @@
 //! - A login launch never puts the window in front of the user:
 //!   - with the menu bar icon on, it stays hidden — the app runs in the menu
 //!     bar only, as the Settings copy promises;
-//!   - with the icon off on macOS, it stays hidden too; the Dock icon is
-//!     there, and clicking it brings the window back (`RunEvent::Reopen`);
-//!   - with the icon off on Windows / Linux, it opens minimized, because a
-//!     hidden window with no tray icon and no Dock could not be reached.
+//! - A login launch never puts the window in front of the user:
+//!   - with the menu bar icon on, it stays hidden — the app runs in the menu
+//!     bar only, as the Settings copy promises;
+//!   - with the icon off, it opens minimized, because a hidden window with no
+//!     tray icon could not be reached.
 //! - With the icon on, closing the window hides it; the app keeps running in
 //!   the menu bar. With the icon off, closing the window quits, as before,
 //!   unless work someone is waiting on is running: then the window stays and
 //!   asks first (`quit.rs`).
-//! - On Windows and Linux the window has no system title bar: the app draws
-//!   its window buttons on every screen (`src/app/window-chrome/`), so the
-//!   window is the same two layers as on macOS
-//!   (`back-forward-window-frame-tradeoff.md` D). The window is created
-//!   without it (`lib.rs`). On Linux the band along its edges that resizes it
-//!   is PathKeep's (`resize_edges.rs`).
+//! - The window has no system title bar: the app draws its window buttons on
+//!   every screen (`src/app/window-chrome/`). The window is created without
+//!   it (`lib.rs`).
 //!
 //! ## Responsibilities
 //! - Startup visibility, the close-button policy, and bringing the window back.
@@ -41,7 +39,7 @@ pub(crate) const MAIN_WINDOW: &str = "main";
 
 /// The supervised tests on a developer's desktop drive Chromium, even to answer a quit request.
 pub(crate) fn hide_e2e_window() -> bool {
-    cfg!(all(debug_assertions, feature = "devtools-bridge", any(target_os = "macos", windows)))
+    cfg!(all(debug_assertions, feature = "devtools-bridge", windows))
         && std::env::args_os().skip(1).any(|arg| arg == "--e2e-hidden-window")
 }
 
@@ -57,9 +55,8 @@ pub(crate) enum StartupWindow {
 pub(crate) fn startup_window(
     launched_at_login: bool,
     menu_bar_icon_shown: bool,
-    has_dock: bool,
 ) -> StartupWindow {
-    match (launched_at_login, menu_bar_icon_shown || has_dock) {
+    match (launched_at_login, menu_bar_icon_shown) {
         (false, _) => StartupWindow::Show,
         (true, true) => StartupWindow::StayHidden,
         (true, false) => StartupWindow::Minimized,
@@ -69,8 +66,6 @@ pub(crate) fn startup_window(
 /// Carries out [`startup_window`] for this launch.
 pub(crate) fn apply_startup_window<R: Runtime>(app: &AppHandle<R>, startup: StartupWindow) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else { return };
-    #[cfg(target_os = "linux")]
-    super::resize_edges::attach(&window);
     match startup {
         StartupWindow::Show => focus(&window),
         StartupWindow::StayHidden => {}
@@ -86,16 +81,11 @@ pub(crate) fn apply_startup_window<R: Runtime>(app: &AppHandle<R>, startup: Star
 pub(crate) fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     // Background owners create their first webview only when explicitly opened.
     let window = app.get_webview_window(MAIN_WINDOW).or_else(|| {
-        let config = app.config().app.windows.iter().find(|window| window.label == MAIN_WINDOW)?;
-        let window = tauri::WebviewWindowBuilder::from_config(app, config)
+        let window = app.config().app.windows.iter().find(|window| window.label == MAIN_WINDOW)?;
+        tauri::WebviewWindowBuilder::from_config(app, window)
             .and_then(|builder| builder.build())
             .inspect_err(|error| log::error!("opening main window: {error}"))
-            .ok();
-        #[cfg(target_os = "linux")]
-        if let Some(window) = &window {
-            super::resize_edges::attach(window);
-        }
-        window
+            .ok()
     });
     if let Some(window) = window {
         focus(&window);

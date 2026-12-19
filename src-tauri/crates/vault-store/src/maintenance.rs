@@ -268,7 +268,6 @@ impl Store {
         let _adding = self.adding.lock().unwrap();
         self.preserve_displaced_conversations()?;
         drop(self.pause()?);
-        #[cfg(windows)]
         {
             let close = self.anchor_pending(&self.workers())?;
             if !close.is_empty() {
@@ -406,7 +405,6 @@ impl Maintenance<'_> {
         let damaged = self.store.conversation_availability().is_err();
         if damaged {
             self.store.protect_held(&self.workers)?;
-            #[cfg(windows)]
             {
                 let close = self.store.anchor_pending(&self.workers)?;
                 self.store.release_pending(&mut self.workers, close);
@@ -557,7 +555,6 @@ pub(crate) fn displaced(db: Db, worker: &Workers, path: &Path) -> Result<bool> {
 pub(crate) fn check_identity(db: Db, worker: &Workers, path: &Path) -> Result<()> {
     let id =
         turso::core::io::get_file_id(path.to_str().expect("validated role path")).map_err(|e| {
-            #[cfg(windows)]
             if crate::maintenance_windows::pending_member(&e, &worker.held_files) {
                 return Error::ReplacedFile(path.into()).at_file(
                     db,
@@ -627,11 +624,6 @@ fn copy_file(
         .map_err(write_error)?;
     let mut options = fs::OpenOptions::new();
     options.create_new(true).write(true);
-    #[cfg(unix)]
-    if let Some(mode) = &permissions {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(mode.mode());
-    }
     let mut output = options.open(target).map_err(write_error)?;
     copy_bytes(role, source, &mut input, target, &mut output)?;
     if let Some(mode) = permissions {
@@ -670,9 +662,6 @@ fn copy_held(db: Db, original: &Path, files: &[(String, fs::File)], root: &Path)
         let mut offset = 0;
         let mut buf = [0; 65536];
         loop {
-            #[cfg(unix)]
-            let read = std::os::unix::fs::FileExt::read_at(handle, &mut buf, offset);
-            #[cfg(windows)]
             let read = std::os::windows::fs::FileExt::seek_read(handle, &mut buf, offset);
             let n = read.map_err(|e| Error::preserve(role, Path::new(&member), e))?;
             if n == 0 {
@@ -684,30 +673,4 @@ fn copy_held(db: Db, original: &Path, files: &[(String, fs::File)], root: &Path)
         output.sync_all().map_err(|e| Error::writing(role, &path, e))?;
     }
     Ok(())
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    #[test]
-    fn kernel_eio_names_the_unreadable_source() {
-        use super::*;
-        // Linux returns EIO for a read at an unmapped address in the process's
-        // own memory file. No disk corruption, privileges or injected errno needed.
-        let mut source = fs::File::open("/proc/self/mem").unwrap();
-        let mut stage = tempfile::tempfile().unwrap();
-        let member = Path::new("archive/agent-history.db");
-        let failure = copy_bytes(
-            ArchiveFileRole::Evidence,
-            member,
-            &mut source,
-            Path::new("stage"),
-            &mut stage,
-        )
-        .unwrap_err();
-        assert!(
-            matches!(&failure, Error::PreserveFile {path,source,..} if path==member && source.raw_os_error()==Some(5))
-        );
-        assert!(failure.to_string().contains("nothing was changed"));
-        assert_eq!(stage.metadata().unwrap().len(), 0);
-    }
 }

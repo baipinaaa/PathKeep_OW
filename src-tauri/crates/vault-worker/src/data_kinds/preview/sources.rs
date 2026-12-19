@@ -42,12 +42,7 @@ pub fn detect(request: Detect, vault: Option<&vault_core::Vault>) -> Result<Valu
         let discovery = crate::app::snapshot_browser_profiles(vault);
         issue = discovery.issue;
         for p in discovery.found.profiles {
-            let blocked_safari = p.browser_family == "safari"
-                && (p.access_issue.as_deref()
-                    == Some(vault_core::DISCOVERY_ISSUE_FULL_DISK_ACCESS)
-                    || !p.history_readable
-                        && issue.as_deref() == Some(vault_core::DISCOVERY_ISSUE_FULL_DISK_ACCESS));
-            if !p.history_exists && !blocked_safari {
+            if !p.history_exists {
                 continue;
             }
             profiles.push(json!({"profileId":p.profile_id,"browserName":p.browser_name,"profileName":p.profile_name,"readable":p.history_readable}));
@@ -58,11 +53,6 @@ pub fn detect(request: Detect, vault: Option<&vault_core::Vault>) -> Result<Valu
                 row["reason"] = json!(reason)
             }
             sources.push(row);
-        }
-        if profiles.is_empty()
-            && issue.as_deref() == Some(vault_core::DISCOVERY_ISSUE_FULL_DISK_ACCESS)
-        {
-            sources.push(json!({"kind":"browsing","found":true,"readable":false,"reason":issue,"rootIds":[]}));
         }
     }
     admitted_config(&paths)?;

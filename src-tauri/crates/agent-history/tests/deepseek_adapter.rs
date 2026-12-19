@@ -338,48 +338,6 @@ fn rendered_spill_notice_reports_unresolved_output_without_authorizing_path_read
     assert!(report.references.is_empty());
 }
 
-#[cfg(unix)]
-#[test]
-fn discovery_rejects_source_and_attachment_ancestor_symlinks() {
-    use std::os::unix::fs::symlink;
-    for escaped_component in ["root", "attachments", "v1"] {
-        let temp = tempfile::tempdir().unwrap();
-        let source = temp.path().join("source");
-        let external = temp.path().join("external");
-        fs::create_dir_all(external.join("sessions/project/id")).unwrap();
-        fs::write(external.join("sessions/project/id/session.v4.jsonl"), b"outside").unwrap();
-        fs::create_dir_all(external.join("v1/objects/aa")).unwrap();
-        fs::create_dir_all(external.join("objects/aa")).unwrap();
-        fs::write(external.join(format!("v1/objects/aa/{}", "a".repeat(64))), b"outside").unwrap();
-        fs::write(external.join(format!("objects/aa/{}", "a".repeat(64))), b"outside").unwrap();
-        match escaped_component {
-            "root" => symlink(&external, &source).unwrap(),
-            "attachments" => {
-                fs::create_dir_all(source.join("sessions")).unwrap();
-                symlink(&external, source.join("attachments")).unwrap();
-            }
-            _ => {
-                fs::create_dir_all(source.join("sessions")).unwrap();
-                fs::create_dir_all(source.join("attachments")).unwrap();
-                symlink(&external, source.join("attachments/v1")).unwrap();
-            }
-        }
-        let mut artifacts = Vec::new();
-        let mut issues = Vec::new();
-        DeepseekAdapter
-            .discover(
-                &SourceRoot { harness: Harness::Deepseek, root: source },
-                &mut |artifact| {
-                    artifacts.push(artifact);
-                    Ok(())
-                },
-                &mut issues,
-            )
-            .unwrap();
-        assert!(artifacts.is_empty(), "escaped {escaped_component}");
-        assert!(!issues.is_empty(), "unreported {escaped_component}");
-    }
-}
 
 #[test]
 fn discovery_streams_every_generation_from_a_large_flat_directory() {

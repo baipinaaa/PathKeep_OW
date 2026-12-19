@@ -184,40 +184,7 @@ struct Memory {
     method: &'static str,
 }
 fn memory() -> Memory {
-    #[cfg(target_os = "macos")]
-    {
-        let mut usage = unsafe { std::mem::zeroed::<libc::rusage_info_v4>() };
-        // SAFETY: a valid v4 output buffer and the current process id.
-        assert_eq!(
-            unsafe {
-                libc::proc_pid_rusage(
-                    libc::getpid(),
-                    libc::RUSAGE_INFO_V4,
-                    (&mut usage as *mut libc::rusage_info_v4).cast(),
-                )
-            },
-            0
-        );
-        Memory {
-            current_bytes: usage.ri_phys_footprint,
-            peak_bytes: usage.ri_lifetime_max_phys_footprint,
-            method: "proc_pid_rusage v4 physical footprint, process lifetime peak",
-        }
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let mut usage = unsafe { std::mem::zeroed::<libc::rusage>() };
-        assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) }, 0);
-        Memory {
-            current_bytes: usage.ru_maxrss as u64 * 1024,
-            peak_bytes: usage.ru_maxrss as u64 * 1024,
-            method: "getrusage process max RSS (not current RSS)",
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        Memory { current_bytes: 0, peak_bytes: 0, method: "unavailable on this host" }
-    }
+    Memory { current_bytes: 0, peak_bytes: 0, method: "unavailable on Windows" }
 }
 /// Bytes the files under `path` take.
 fn disk_bytes(path: &Path) -> Result<u64> {

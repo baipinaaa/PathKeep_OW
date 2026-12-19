@@ -335,19 +335,6 @@ fn unrelated_save_permits_the_candidate_to_publish() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn failed_off_save_preserves_download_consent() {
-    save_during_candidate(
-        |gate, config| {
-            config.ai.enabled = false;
-            crate::durable_io::inject_fsync_faults(vec![Some(libc::EIO)]);
-            crate::save_config(gate, config).expect_err("failed durability barrier");
-            assert!(crate::load_config(gate.paths()).unwrap().ai.enabled);
-        },
-        false,
-    );
-}
 
 #[test]
 fn a_staged_off_config_preserves_the_live_transfer() {
@@ -479,25 +466,6 @@ fn archive_gate_wait_reports_the_transfer_before_the_gate_opens() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn a_failed_directory_sync_applies_the_visible_config_and_cancels() {
-    save_during_candidate(
-        |gate, config| {
-            config.ai.enabled = false;
-            crate::durable_io::inject_fsync_faults(vec![None, Some(libc::EIO)]);
-            let saved = crate::config::save_config_with_durability_warning(gate, config);
-            assert!(!crate::load_config(gate.paths()).unwrap().ai.enabled);
-            assert!(
-                saved
-                    .expect("rename already applied the config")
-                    .expect("durability warning")
-                    .contains("syncing")
-            );
-        },
-        true,
-    );
-}
 
 #[test]
 fn model_download_state_preserves_per_file_counts_across_waits() {

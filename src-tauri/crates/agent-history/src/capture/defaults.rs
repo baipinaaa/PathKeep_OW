@@ -31,10 +31,7 @@ impl ToolsHome {
         match env::var_os("CHB_AGENT_TOOLS_HOME") {
             Some(path) => (!path.is_empty()).then(|| Self::Isolated(path.into())),
             None => directories::BaseDirs::new().map(|base| {
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
                 let desktop_base = base.data_dir();
-                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-                let desktop_base = base.config_dir();
                 Self::Native {
                     home: base.home_dir().to_owned(),
                     desktop_base: desktop_base.to_owned(),
@@ -93,10 +90,7 @@ fn sources_under(
             _ => {}
         }
     }
-    #[cfg(windows)]
     let devin_base = tool_setting("APPDATA").unwrap_or_else(|| desktop_base.to_owned());
-    #[cfg(not(windows))]
-    let devin_base = tool_setting("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
     append(&mut sources, Harness::Devin, &devin_base.join("devin/cli"), include_missing);
     for name in ["antigravity", "antigravity-cli", "antigravity-ide", "antigravity-backup"] {
         append(
@@ -162,15 +156,12 @@ fn claude_app_folders(
     tool_setting: impl Fn(&str) -> Option<PathBuf>,
 ) -> Vec<PathBuf> {
     let desktop = desktop_base.join("Claude");
-    #[cfg(any(windows, test))]
     if let Some(local) = tool_setting("LOCALAPPDATA") {
         let packages = local.join("Packages");
         let stores = ["Claude_pzs8sxrjxfjjc", "AnthropicPBC.Claude_fnn82j28hfe8t"]
             .map(|family| packages.join(family).join("LocalCache/Roaming/Claude"));
         return std::iter::once(desktop).chain(stores).collect();
     }
-    #[cfg(not(any(windows, test)))]
-    let _ = tool_setting;
     vec![desktop]
 }
 
@@ -230,9 +221,7 @@ mod tests {
         let home = temp.path().join("home");
         let desktop = temp.path().join("application-data");
         let tool_dirs = temp.path().join("native-settings");
-        #[cfg(windows)]
         let packages = tool_dirs.join("LOCALAPPDATA/Packages");
-        #[cfg(windows)]
         for family in ["Claude_pzs8sxrjxfjjc", "AnthropicPBC.Claude_fnn82j28hfe8t"] {
             std::fs::create_dir_all(packages.join(family).join("LocalCache/Roaming/Claude"))
                 .unwrap();
@@ -245,18 +234,16 @@ mod tests {
             (Harness::Pi, tool_dirs.join("PI_CODING_AGENT_DIR")),
             (Harness::Pi, tool_dirs.join("PI_CODING_AGENT_SESSION_DIR")),
             (Harness::Deepseek, tool_dirs.join("DSH_HOME")),
-            #[cfg(windows)]
             (Harness::Devin, tool_dirs.join("APPDATA/devin/cli")),
-            #[cfg(not(windows))]
-            (Harness::Devin, tool_dirs.join("XDG_DATA_HOME/devin/cli")),
             (Harness::Antigravity, home.join(".gemini/antigravity")),
             (Harness::Antigravity, home.join(".gemini/antigravity-cli")),
             (Harness::Antigravity, home.join(".gemini/antigravity-ide")),
             (Harness::Antigravity, home.join(".gemini/antigravity-backup")),
             (Harness::ClaudeCode, desktop.join("Claude")),
-            #[cfg(windows)]
-            (Harness::ClaudeCode, packages.join("Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude")),
-            #[cfg(windows)]
+            (
+                Harness::ClaudeCode,
+                packages.join("Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude"),
+            ),
             (
                 Harness::ClaudeCode,
                 packages.join("AnthropicPBC.Claude_fnn82j28hfe8t/LocalCache/Roaming/Claude"),
@@ -271,10 +258,7 @@ mod tests {
                 home.join(".codex"),
                 home.join(".pi/agent"),
                 home.join(".dsh"),
-                #[cfg(windows)]
                 desktop.join("devin/cli"),
-                #[cfg(not(windows))]
-                home.join(".local/share/devin/cli"),
                 home.join(".gemini/antigravity"),
                 home.join(".gemini/antigravity-cli"),
                 home.join(".gemini/antigravity-ide"),

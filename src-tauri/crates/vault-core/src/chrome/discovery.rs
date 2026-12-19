@@ -91,10 +91,7 @@ fn issue_code(permission_denied: bool) -> &'static str {
 
 fn profile_issue(profile: &BrowserProfile) -> Option<&'static str> {
     profile.access_issue.as_deref().map(|issue| {
-        issue_code(matches!(
-            issue,
-            "source-permission-denied" | crate::browser_access::DISCOVERY_ISSUE_FULL_DISK_ACCESS
-        ))
+        issue_code(matches!(issue, "source-permission-denied"))
     })
 }
 
@@ -644,13 +641,10 @@ fn history_access_state(path: &Path) -> (bool, bool, Option<String>) {
             return (false, false, None);
         }
         let denied = error.kind() == ErrorKind::PermissionDenied;
-        let code = if denied && !crate::browser_access::full_disk_access_applies() {
+        let code = if denied {
             "source-permission-denied"
         } else {
-            crate::browser_access::classify_history_access_core(
-                denied,
-                crate::browser_access::full_disk_access_applies(),
-            )
+            crate::browser_access::HISTORY_ISSUE_FILE_NOT_READABLE
         };
         (exists, false, Some(code.into()))
     };

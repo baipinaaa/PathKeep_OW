@@ -7,10 +7,6 @@ mod launch;
 mod logs;
 pub mod protocol;
 mod server;
-#[cfg(unix)]
-#[path = "unix.rs"]
-mod transport;
-#[cfg(windows)]
 #[path = "windows.rs"]
 mod transport;
 pub use client::Client;

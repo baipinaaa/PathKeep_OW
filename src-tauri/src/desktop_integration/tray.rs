@@ -1,4 +1,4 @@
-//! The menu bar (macOS) / system tray (Windows, Linux) icon and its menu.
+//! The system tray icon and its menu.
 //!
 //! ## Responsibilities
 //! - Create and remove the icon, and keep the menu text current.
@@ -57,11 +57,9 @@ impl<R: Runtime> TrayMenu<R> {
 
 /// Creates the icon. The caller renders the labels right after.
 ///
-/// The tray handle wraps an `Rc` and an AppKit status item, so it is built
-/// and its handle dropped on the main thread; this waits for that.
+/// The tray handle is built and dropped on the main thread.
 pub(crate) fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<TrayMenu<R>> {
-    let handle = app.clone();
-    on_main_thread(app, move || build(&handle)).unwrap_or(Err(tauri::Error::FailedToReceiveMessage))
+    build(app)
 }
 
 fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<TrayMenu<R>> {
@@ -85,69 +83,35 @@ fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<TrayMenu<R>> {
         ],
     )?;
 
+    // Windows convention is a click opens the app and a right-click shows the menu.
     let builder = TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon())
         .tooltip("PathKeep")
         .menu(&items)
-        .on_menu_event(on_menu_event);
-    // macOS tints a template image for light and dark menu bars and opens
-    // the menu on any click. Windows convention is a click opens the app and
-    // a right-click shows the menu. Linux (libappindicator) only has the menu.
-    #[cfg(target_os = "macos")]
-    let builder = builder.icon_as_template(true);
-    #[cfg(target_os = "windows")]
-    let builder = builder.show_menu_on_left_click(false).on_tray_icon_event(|tray, event| {
-        use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
-        if let TrayIconEvent::Click {
-            button: MouseButton::Left,
-            button_state: MouseButtonState::Up,
-            ..
-        } = event
-        {
-            super::window::show_main_window(tray.app_handle());
-        }
-    });
+        .on_menu_event(on_menu_event)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                super::window::show_main_window(tray.app_handle());
+            }
+        });
     builder.build(app)?;
     Ok(menu)
 }
 
 /// Removes the icon if it exists.
-///
-/// Dropping the handle is what takes the icon off the menu bar, and AppKit
-/// traps (SIGTRAP) when a status item is torn down off the main thread, so
-/// the drop happens there. Waits for it, so callers can report the new state.
 pub(crate) fn remove<R: Runtime>(app: &AppHandle<R>) {
-    let handle = app.clone();
-    on_main_thread(app, move || drop(handle.remove_tray_by_id(TRAY_ID)));
-}
-
-/// Runs `task` on the main thread and waits for its result. On the main
-/// thread itself Tauri runs it inline. `None` if it could not be run.
-fn on_main_thread<R: Runtime, T: Send + 'static>(
-    app: &AppHandle<R>,
-    task: impl FnOnce() -> T + Send + 'static,
-) -> Option<T> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    app.run_on_main_thread(move || {
-        let _ = sender.send(task());
-    })
-    .ok()?;
-    receiver.recv_timeout(std::time::Duration::from_secs(5)).ok()
+    drop(app.remove_tray_by_id(TRAY_ID));
 }
 
 fn icon() -> Image<'static> {
-    // The 36 px template glyph (docs/design/brand-icon/tray, "A4"); macOS
-    // draws it at 18 pt, so it stays sharp on Retina. A black glyph would
-    // vanish on a dark Windows taskbar or Linux panel, so they get the
-    // colour app icon.
-    #[cfg(target_os = "macos")]
-    {
-        tauri::include_image!("icons/tray-Template@2x.png")
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        tauri::include_image!("icons/32x32.png")
-    }
+    tauri::include_image!("icons/32x32.png")
 }
 
 /// Starts the menu's backup off the main thread. Status and completion events carry the result.

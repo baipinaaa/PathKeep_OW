@@ -170,18 +170,8 @@ mod tests {
         for path in ["", "/a", "../a", "a/../b", "./a"] {
             assert!(RecordedPath::new(Path::new(path)).is_err(), "{path:?}");
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::ffi::OsStrExt;
-            for name in ["a\\b", "a:b", "C:"] {
-                assert!(RecordedPath::new(&Path::new("archive").join(name)).is_err(), "{name:?}");
-            }
-            let not_utf8 = std::ffi::OsStr::from_bytes(b"a\xffb");
-            assert!(RecordedPath::new(&Path::new("archive").join(not_utf8)).is_err());
-        }
     }
 
-    #[cfg(windows)]
     #[test]
     fn a_windows_path_is_written_with_slashes() {
         let path = RecordedPath::new(Path::new(r"staging\maintenance-x")).unwrap();

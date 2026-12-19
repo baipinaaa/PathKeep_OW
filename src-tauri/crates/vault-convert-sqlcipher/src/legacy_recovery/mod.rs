@@ -342,54 +342,7 @@ mod tests {
         assert_eq!(fs::read(&paths.config_path).unwrap(), config_before);
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn a_healthy_launch_does_not_wait_for_a_lock_held_elsewhere() {
-        let (_dir, paths) = paths();
-        legacy_db(&paths.legacy.archive, Some(KEY));
-        save_config(&vault_core::ControlGate::acquire(&paths), &encrypted_config()).unwrap();
-        let _elsewhere = hold_write_lock_elsewhere(&paths);
 
-        let worker_paths = paths.clone();
-        let (done, finished) = mpsc::channel();
-        let worker = std::thread::spawn(move || {
-            let outcome = recover_on_launch(&worker_paths, &encrypted_config()).unwrap();
-            done.send(matches!(outcome, LaunchRecovery::Healthy)).unwrap();
-        });
-        assert!(
-            finished.recv_timeout(Duration::from_secs(10)).expect("a healthy launch takes no lock"),
-            "healthy",
-        );
-        worker.join().unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_launch_with_drift_waits_for_the_lock_then_heals() {
-        let (_dir, paths) = paths();
-        legacy_db(&paths.legacy.archive, Some(KEY));
-        save_config(&vault_core::ControlGate::acquire(&paths), &plaintext_config()).unwrap();
-        let elsewhere = hold_write_lock_elsewhere(&paths);
-
-        let worker_paths = paths.clone();
-        let (done, finished) = mpsc::channel();
-        let worker = std::thread::spawn(move || {
-            let outcome = recover_on_launch(&worker_paths, &plaintext_config()).unwrap();
-            done.send(matches!(outcome, LaunchRecovery::Healed { .. })).unwrap();
-        });
-        assert!(
-            matches!(
-                finished.recv_timeout(Duration::from_millis(300)),
-                Err(mpsc::RecvTimeoutError::Timeout)
-            ),
-            "drift recovery waits for the lock",
-        );
-        drop(elsewhere);
-        assert!(finished.recv_timeout(Duration::from_secs(10)).expect("heals once released"));
-        worker.join().unwrap();
-        assert!(matches!(load_config(&paths).unwrap().archive_mode, ArchiveMode::Encrypted));
-        assert_config_matches_disk(&paths);
-    }
 
     #[test]
     fn reports_a_decrypt_cut_before_source_evidence_was_decrypted() {

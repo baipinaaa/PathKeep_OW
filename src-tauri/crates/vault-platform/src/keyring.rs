@@ -1,15 +1,11 @@
-//! Native keyring adapter.
+//! Windows Credential Manager keyring adapter.
 //!
 //! This module is the only place that should know how PathKeep stores secrets
-//! on the host. It supports native backends in production and a file-backed
-//! override for tests so higher layers can stay deterministic.
+//! on the host. It supports the native Windows backend in production and a
+//! file-backed override for tests so higher layers can stay deterministic.
 
 use crate::test_support::{keyring_service, test_keyring_dir};
 use anyhow::{Context, Result};
-#[cfg(target_os = "macos")]
-use apple_native_keyring_store::keychain::Store as NativeKeyringStore;
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-use dbus_secret_service_keyring_store::Store as NativeKeyringStore;
 use keyring_core::{Entry, get_default_store, set_default_store};
 use std::{
     collections::HashMap,
@@ -21,13 +17,12 @@ use std::{
     path::{Path, PathBuf},
 };
 use vault_core::KeyringStatusReport;
-#[cfg(target_os = "windows")]
 use windows_native_keyring_store::Store as NativeKeyringStore;
 
 const KEYRING_DATABASE_USER: &str = vault_build::ARCHIVE_KEY_ACCOUNT;
 
 /// How long a native keychain "is a key stored?" answer is reused. Settings and every config load
-/// ask once per AI provider, and an OS keychain round trip can take tens of milliseconds.
+/// ask once per AI provider, and a Credential Manager round trip can take tens of milliseconds.
 const PROVIDER_KEY_SAVED_TTL: Duration = Duration::from_secs(60);
 
 fn native_service_allowed(service: &str) -> bool {
@@ -68,10 +63,7 @@ fn keyring_entry(user: &str) -> Result<Entry> {
     Ok(Entry::new(&service, user)?)
 }
 
-/// The entry to remove for `user`, or `None` when this computer has no keychain PathKeep can
-/// reach, as a Linux desktop without a Secret Service has none. There is nothing in one to
-/// remove then, and a removal that waited for a keychain would never finish there: Delete all
-/// data stopped at it, and every later start tried again before setup could run.
+/// The entry to remove for `user`, or `None` when Credential Manager is unavailable.
 fn entry_to_remove(user: &str) -> Result<Option<Entry>> {
     let service = keyring_service();
     anyhow::ensure!(native_service_allowed(&service), "development-keyring-service-is-production");
@@ -81,7 +73,6 @@ fn entry_to_remove(user: &str) -> Result<Option<Entry>> {
     Ok(Some(Entry::new(&service, user)?))
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "freebsd",))]
 fn ensure_native_keyring_store() -> Result<()> {
     if get_default_store().is_none() {
         set_default_store(
@@ -91,28 +82,6 @@ fn ensure_native_keyring_store() -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(
-    target_os = "macos",
-    target_os = "windows",
-    target_os = "linux",
-    target_os = "freebsd",
-)))]
-fn ensure_native_keyring_store() -> Result<()> {
-    anyhow::bail!("A native keyring backend is not available on this machine.")
-}
-
-#[cfg(target_os = "macos")]
-fn keyring_entry_exists_for_service(service: &str, user: &str) -> bool {
-    if !native_service_allowed(service) {
-        return false;
-    }
-    ensure_native_keyring_store().ok();
-    Entry::search(&HashMap::from([("service", service), ("user", user)]))
-        .map(|entries| !entries.is_empty())
-        .unwrap_or(false)
-}
-
-#[cfg(not(target_os = "macos"))]
 fn keyring_entry_exists_for_service(service: &str, user: &str) -> bool {
     if !native_service_allowed(service) {
         return false;
@@ -125,22 +94,11 @@ fn keyring_entry_exists(user: &str) -> bool {
     keyring_entry_exists_for_service(&keyring_service(), user)
 }
 
-#[cfg(target_os = "macos")]
-fn keyring_backend_name() -> &'static str {
-    "macOS Keychain"
-}
-
-#[cfg(target_os = "windows")]
 fn keyring_backend_name() -> &'static str {
     "Windows Credential Manager"
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn keyring_backend_name() -> &'static str {
-    "Linux Secret Service / keyutils"
-}
-
-/// Reports whether a usable keyring backend exists and whether a database key is stored.
+/// Reports whether Credential Manager is usable and whether a database key is stored.
 pub fn keyring_status() -> KeyringStatusReport {
     if let Some(path) = test_keyring_dir() {
         let available = test_keyring_available(&path).is_ok();
@@ -318,7 +276,7 @@ fn test_keyring_set(root: &Path, user: &str, value: &str) -> Result<()> {
 }
 
 fn test_keyring_clear(root: &Path, user: &str) -> Result<()> {
-    // As with the native keychain (`entry_to_remove`): none there, nothing to remove.
+    // As with the native store (`entry_to_remove`): none there, nothing to remove.
     if test_keyring_available(root).is_err() {
         return Ok(());
     }
@@ -386,7 +344,7 @@ mod tests {
 
     /// The compiled development identity keeps tests in an item of their own,
     /// never the installed app's: one that saves or clears the archive
-    /// key without its file-backed keychain would change the real one.
+    /// key without its file-backed keyring would change the real one.
     #[test]
     fn tests_never_use_the_installed_apps_keychain_item() {
         let _guard = env_lock().lock().expect("env lock");

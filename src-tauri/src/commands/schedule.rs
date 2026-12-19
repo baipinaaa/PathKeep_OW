@@ -1,7 +1,7 @@
 //! Tauri commands for backup schedule preview/apply/remove/status.
 //!
 //! Applying, removing, repairing, and reading schedule status all shell out to the native scheduler
-//! (launchd / Task Scheduler / cron) or read disk state — blocking I/O that runs on the blocking
+//! (Task Scheduler) or read disk state — blocking I/O that runs on the blocking
 //! thread pool so the WebView thread keeps painting. Preview is computed off the same path for
 //! consistency and to keep any future I/O off the UI thread.
 

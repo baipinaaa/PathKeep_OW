@@ -30,7 +30,6 @@ fn released_encrypted_archive_detaches_and_rejoins_after_a_password_change() {
         &config,
         &vault_core::UnlockAppSessionRequest {
             passcode: Some("4826".into()),
-            use_biometric: false,
         },
     )
     .unwrap();
@@ -175,7 +174,6 @@ fn a_handoff_removes_this_versions_semantic_index_and_leaves_v05_an_index_to_reb
         &config,
         &vault_core::UnlockAppSessionRequest {
             passcode: Some("4826".into()),
-            use_biometric: false,
         },
     )
     .unwrap();
@@ -257,36 +255,6 @@ fn a_handoff_removes_this_versions_semantic_index_and_leaves_v05_an_index_to_reb
     );
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn linked_snapshots_refuse_before_replacement_and_allow_the_same_volume() {
-    use std::os::unix::fs::{MetadataExt, symlink};
-    let f = Fixture::new(false);
-    f.seed();
-    let v = f.vault();
-    let paths = v.paths();
-    let raw = &paths.raw_snapshots_dir;
-    let here = f.sandbox.path().join("same-volume");
-    fs::rename(raw, &here).unwrap();
-    symlink(&here, raw).unwrap();
-    let copy = vault_core::maintenance::manual_snapshot(&v, false).unwrap();
-    let other = tempfile::tempdir_in("/dev/shm").unwrap();
-    assert_ne!(fs::metadata(other.path()).unwrap().dev(), fs::metadata(&here).unwrap().dev());
-    fs::remove_file(raw).unwrap();
-    symlink(other.path(), raw).unwrap();
-    let before = fs::read(&paths.config_path).unwrap();
-    let err = vault_core::maintenance::restore_snapshot(
-        &v,
-        Path::new(&copy.path),
-        None,
-        Default::default(),
-    )
-    .unwrap_err();
-    assert!(err.to_string().contains("snapshot-folder-cross-device"));
-    assert_eq!(before, fs::read(&paths.config_path).unwrap());
-    assert!(other.path().read_dir().unwrap().next().is_none());
-    assert_eq!(search_titles(&v), ["pksearchelm"]);
-}
 
 #[test]
 fn a_wipe_waits_for_an_admitted_browser_backup() {
@@ -422,75 +390,8 @@ fn a_lost_control_can_be_rebuilt_without_touching_the_browser_archive() {
 
 /// Run under xvfb and a private D-Bus session with the unpacked released Linux executable.
 /// The normal gate also exercises the checked-in encrypted release fixture above.
-#[cfg(target_os = "linux")]
-#[test]
-#[ignore = "requires the released PathKeep v0.5.0 desktop executable"]
-fn released_binary_can_back_up_into_the_handoff() {
-    let desktop = std::env::var_os("PATHKEEP_TEST_V05_DESKTOP").expect("released desktop path");
-    let importer = std::env::var_os("PATHKEEP_TEST_V05_IMPORT").expect("v0.5.0 Takeout importer");
-    for rejoin in [false, true] {
-        exercise_released_handoff(Path::new(&desktop), Path::new(&importer), rejoin);
-    }
-}
 
-#[cfg(target_os = "linux")]
-fn exercise_released_handoff(desktop: &Path, importer: &Path, rejoin: bool) {
-    use std::time::{Duration, Instant};
-    let f = Fixture::new(false);
-    f.session.close_vault().unwrap();
-    fs::remove_dir_all(&f.root).unwrap();
-    fs::create_dir(&f.root).unwrap();
-    let archive = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/fixtures/v0.5-archive/data.tar.gz");
-    assert!(
-        Command::new("tar")
-            .arg("-xzf")
-            .arg(archive)
-            .arg("-C")
-            .arg(&f.root)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let paths = vault_core::project_paths_with_root(&f.root);
-    let config = vault_core::load_config(&paths).unwrap();
-    let password = "harbour almanac 2026";
-    vault_core::unlock_app_session(
-        &paths,
-        &config,
-        &vault_core::UnlockAppSessionRequest {
-            passcode: Some("4826".into()),
-            use_biometric: false,
-        },
-    )
-    .unwrap();
-    let (v, _) = Vault::open_password(paths.clone(), config, password, None).unwrap();
-    let v = vault_core::maintenance::switch_mode(
-        &v,
-        Some(password),
-        vault_core::ArchiveMode::Plaintext,
-        None,
-        Default::default(),
-        |_| {},
-    )
-    .unwrap()
-    .vault;
-    // The CLI can now open this plaintext test root without an OS keyring. Turn off the
-    // fixture's display lock through its authenticated config before starting the old UI.
-    let mut config = v.config().clone();
-    config.app_lock.enabled = false;
-    config.selected_profile_ids = vec!["chrome:Default".into()];
-    vault_core::save_config(&vault_core::ControlGate::acquire(&paths), &config).unwrap();
-    let v = v.with_config(config);
-    f.create_browser();
-    assert_eq!(vault_platform::run_backup(&v, None).unwrap().run.unwrap().new_visits, 1);
-    let export = f.sandbox.path().join("BrowserHistory.json");
-    fs::write(
-        &export,
-        br#"{"Browser History":[
-        {"url":"https://handoff.test/twins","title":"Twins","time_usec":1700000000000100},
-        {"url":"https://handoff.test/twins","title":"Twins","time_usec":1700000000000200}
-    ]}"#,
+"#,
     )
     .unwrap();
     let report = vault_core::import_takeout(

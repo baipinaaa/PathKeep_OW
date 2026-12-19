@@ -46,8 +46,6 @@ export function backdropDragRegion():
   switch (windowFrame()) {
     case 'browser':
       return {}
-    case 'mac-overlay':
-      return { 'data-tauri-drag-region': '' }
     case 'drawn':
       return { [WINDOW_DRAG_MARK]: '' }
   }

@@ -77,15 +77,7 @@ fn file_uri_decoding_preserves_local_authority_and_rejects_remote_hosts() {
             assert!(!rejected(result).is_empty());
         }
     }
-    #[cfg(not(windows))]
-    assert!(
-        rejected(
-            resolve(&declared, &[], &reference("attachment", "file:///C:/Users/person/image.png"))
-                .unwrap()
-        )
-        .contains("foreign")
-    );
-}
+    }
 
 #[test]
 fn references_never_grant_credential_or_source_parent_access() {
@@ -215,23 +207,8 @@ fn lexical_authority_does_not_need_to_probe_an_unapproved_target() {
     ));
 }
 
-#[cfg(unix)]
-#[test]
-fn attachment_symlinks_cannot_borrow_another_files_authority() {
-    use std::os::unix::fs::symlink;
-    let temporary = tempfile::tempdir().unwrap();
-    let root = temporary.path().join("sessions");
-    fs::create_dir_all(&root).unwrap();
-    let outside = temporary.path().join("private.png");
-    fs::write(&outside, b"private").unwrap();
-    symlink(&outside, root.join("image.png")).unwrap();
-    assert!(matches!(
-        resolve(&source(&root), &[], &reference("attachment", "image.png")).unwrap(),
-        Resolution::Unresolved(_)
-    ));
-}
 
-#[cfg(windows)]
+
 #[test]
 fn ordinary_windows_references_open_from_their_canonical_grants() {
     use crate::{

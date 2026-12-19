@@ -1000,149 +1000,11 @@ enum Cut {
 // frees the data the other still uses, and the next write there overwrites the archive. A rollback
 // ends with the original in place, and no name that shared its data is deleted: it is in the
 // quarantine. Two names of a file that leaves its place go together.
-#[cfg(unix)]
-#[test]
-fn a_file_under_two_names_after_a_cut_rename_keeps_both() {
-    use std::os::unix::fs::MetadataExt;
-    let cuts =
-        [Cut::IntoBackup, Cut::IntoPlace, Cut::Discarding, Cut::PuttingBack, Cut::OverControl];
-    for (cut, same) in cuts.into_iter().flat_map(|cut| [(cut, false), (cut, true)]) {
-        let root = tempfile::tempdir().unwrap();
-        let paths = project_paths_with_root(root.path());
-        let stage = root.path().join("staging/maintenance-test");
-        let db = "archive/history-vault.db";
-        for (folder, bytes) in [(root.path(), &b"old"[..]), (stage.as_path(), b"new")] {
-            std::fs::create_dir_all(folder.join("archive")).unwrap();
-            std::fs::write(folder.join(db), if same { b"old" } else { bytes }).unwrap();
-            std::fs::write(folder.join("config.json"), bytes).unwrap();
-        }
-        let files = vec![db.into(), "config.json".into()];
-        let mut journal = prepare(&paths, &stage, files, Keep::Nothing).unwrap();
-        let backup = root.path().join(journal_file(root.path())["backup"].as_str().unwrap());
-        let (place, staged) = (root.path().join(db), stage.join(db));
-        let link = |from: &std::path::Path, to: &std::path::Path| {
-            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-            std::fs::hard_link(from, to).unwrap();
-        };
-        // The steps before the store's own: the control is copied and put in place first.
-        let (before_db, db_step) = (step_of(root.path(), db), step_of(root.path(), db));
-        let mut steps_to = |end: usize| {
-            for step in 0..end {
-                install_step(&paths, &mut journal, step).unwrap();
-            }
-        };
-        let pair = match cut {
-            Cut::IntoBackup => {
-                steps_to(before_db);
-                link(&place, &backup.join(db));
-                &place
-            }
-            Cut::IntoPlace => {
-                steps_to(db_step + 1);
-                link(&staged, &place);
-                &place
-            }
-            Cut::Discarding => {
-                steps_to(db_step + 2);
-                link(&place, &stage.join(".discarded/0").join(db));
-                &place
-            }
-            Cut::PuttingBack => {
-                steps_to(db_step + 1);
-                link(&backup.join(db), &place);
-                &place
-            }
-            Cut::OverControl => {
-                steps_to(step_of(root.path(), "config.json") + 1);
-                std::fs::remove_file(root.path().join("config.json")).unwrap();
-                link(&stage.join("config.json"), &root.path().join("config.json"));
-                &root.path().join("config.json").clone()
-            }
-        };
-        let shared = std::fs::metadata(pair).unwrap().ino();
-        let names_of = |ino: u64| -> Vec<std::path::PathBuf> {
-            walkdir::WalkDir::new(root.path())
-                .into_iter()
-                .map(|entry| entry.unwrap())
-                .filter(|entry| {
-                    entry.file_type().is_file() && entry.metadata().unwrap().ino() == ino
-                })
-                .map(|entry| entry.into_path())
-                .collect()
-        };
-        if matches!(cut, Cut::OverControl) || (matches!(cut, Cut::Discarding) && !same) {
-            // The first file the rollback takes out of its place shares its data with a name
-            // that stays until the stage goes. Written over, or moved onto that name, it would
-            // leave one name alone with the data for the whole rest of the rollback: it is moved
-            // under a name of its own, and both names go together with the stage.
-            let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _cut = crate::fault_inject::FaultGuard::panic_at("native-install-discarded");
-                recover(&paths)
-            }));
-            assert!(crashed.is_err(), "{cut:?} {same}: nothing was taken out of its place");
-            assert_eq!(names_of(shared).len(), 2, "{same}: {:?}", names_of(shared));
-        }
-
-        recover(&paths).unwrap_or_else(|error| panic!("{cut:?} {same}: {error:#}"));
-        assert_eq!(std::fs::read(&place).unwrap(), b"old", "{cut:?} {same}");
-        assert_eq!(std::fs::read(root.path().join("config.json")).unwrap(), b"old", "{cut:?}");
-        assert!(!pending(&paths), "{cut:?} {same}");
-        let names = names_of(shared);
-        let in_place =
-            |name: &std::path::Path| name == place || name == root.path().join("config.json");
-        if names.iter().any(|name| in_place(name)) {
-            // The file in place is one of the two: its other name is kept, in the quarantine.
-            assert_eq!(names.len(), 2, "{cut:?} {same}: {names:?}");
-            assert!(
-                names.iter().any(|name| name.starts_with(root.path().join("quarantine"))),
-                "{cut:?} {same}: {names:?}"
-            );
-        } else {
-            // Neither stays in place: both went with the stage.
-            assert!(names.is_empty(), "{cut:?} {same}: {names:?}");
-        }
-    }
-}
 
 // A store the install brings is staged with everything in its main file, so its live log is an
 // entry the install removes: moved into the backup, nothing put in its place. A power cut on exFAT
 // during that move leaves the log under both names. The rollback keeps the log in place and its
 // other name in the quarantine. A hard link stands in for the two names.
-#[cfg(unix)]
-#[test]
-fn a_file_the_install_removes_keeps_both_names_after_a_cut_move() {
-    use std::os::unix::fs::MetadataExt;
-    let root = tempfile::tempdir().unwrap();
-    let paths = project_paths_with_root(root.path());
-    let stage = root.path().join("staging/maintenance-test");
-    let (db, log) = ("archive/history-vault.db", "archive/history-vault.db-wal");
-    for folder in [root.path(), stage.as_path()] {
-        std::fs::create_dir_all(folder.join("archive")).unwrap();
-    }
-    for (name, live, staged) in [(db, &b"old"[..], Some(&b"new"[..])), (log, b"old log", None)]
-        .into_iter()
-        .chain([("config.json", &b"old"[..], Some(&b"new"[..]))])
-    {
-        std::fs::write(root.path().join(name), live).unwrap();
-        if let Some(bytes) = staged {
-            std::fs::write(stage.join(name), bytes).unwrap();
-        }
-    }
-    let files = vec![db.into(), log.into(), "config.json".into()];
-    let mut journal = prepare(&paths, &stage, files, Keep::Nothing).unwrap();
-    install_step(&paths, &mut journal, 0).unwrap();
-    install_step(&paths, &mut journal, 1).unwrap();
-    let backup = root.path().join(journal_file(root.path())["backup"].as_str().unwrap());
-    std::fs::create_dir_all(backup.join("archive")).unwrap();
-    std::fs::hard_link(root.path().join(log), backup.join(log)).unwrap();
-
-    recover(&paths).unwrap_or_else(|error| panic!("{error:#}"));
-    assert_eq!(std::fs::read(root.path().join(db)).unwrap(), b"old");
-    assert_eq!(std::fs::read(root.path().join(log)).unwrap(), b"old log");
-    assert_eq!(std::fs::metadata(root.path().join(log)).unwrap().nlink(), 2, "a name was deleted");
-    assert!(root.path().join("quarantine").is_dir());
-    assert!(!pending(&paths));
-}
 
 /// A control a build of this line writes: what the census and PathKeep 0.5 read.
 fn stamped_control(language: &str) -> Vec<u8> {
@@ -1289,23 +1151,6 @@ fn a_log_a_copy_left_in_place_goes_with_the_archive_it_belongs_to() {
 
 // `config.json` as a link: the journal would compare it as a link and copy it as bytes, and the
 // install would put a file where the link was. The install refuses it before it records anything.
-#[cfg(unix)]
-#[test]
-fn an_install_over_a_linked_control_is_refused_before_anything_changes() {
-    let root = tempfile::tempdir().unwrap();
-    let paths = project_paths_with_root(root.path());
-    let stage = root.path().join("staging/maintenance-test");
-    let files = old_and_new(root.path(), &stage);
-    let elsewhere = root.path().join("control-elsewhere.json");
-    std::fs::rename(root.path().join("config.json"), &elsewhere).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, root.path().join("config.json")).unwrap();
-    let before = files_under(root.path());
-
-    let error = prepare(&paths, &stage, files, Keep::Nothing).err().expect("refused");
-    assert!(format!("{error:#}").contains("config.json"), "{error:#}");
-    assert!(!pending(&paths));
-    assert_eq!(files_under(root.path()), before);
-}
 
 /// Every file and link under `root` by its path from `root`: a file's bytes, a link's target.
 fn files_under(root: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
@@ -1354,39 +1199,3 @@ fn a_journal_naming_a_path_another_system_reads_otherwise_moves_nothing() {
 // would free the data the file in place still uses; the removed file left in place would be read
 // with the new store. The stage's name goes into the quarantine, and so does the removed file in
 // place. A hard link stands in for the two names.
-#[cfg(unix)]
-#[test]
-fn a_published_file_under_two_names_loses_neither() {
-    use std::os::unix::fs::MetadataExt;
-    for twin in ["staged", "removed"] {
-        let root = tempfile::tempdir().unwrap();
-        let paths = published(root.path(), Keep::Nothing);
-        let backup = root.path().join(journal_file(root.path())["backup"].as_str().unwrap());
-        let (db, log) = ("archive/history-vault.db", "archive/history-vault.db-wal");
-        let in_place = root.path().join(if twin == "staged" { db } else { log });
-        if twin == "staged" {
-            std::fs::hard_link(&in_place, root.path().join("staging/maintenance-test").join(db))
-                .unwrap();
-        } else {
-            std::fs::hard_link(backup.join(log), &in_place).unwrap();
-        }
-        let shared = std::fs::metadata(&in_place).unwrap().ino();
-
-        recover(&paths).unwrap_or_else(|error| panic!("{twin}: {error:#}"));
-        assert!(!pending(&paths), "{twin}");
-        let quarantined: Vec<_> = walkdir::WalkDir::new(root.path().join("quarantine"))
-            .into_iter()
-            .map(|entry| entry.unwrap())
-            .filter(|entry| {
-                entry.file_type().is_file() && entry.metadata().unwrap().ino() == shared
-            })
-            .collect();
-        assert_eq!(quarantined.len(), 1, "{twin}: the other name is kept");
-        if twin == "staged" {
-            assert_eq!(std::fs::read(&in_place).unwrap(), b"new");
-            assert_eq!(std::fs::metadata(&in_place).unwrap().ino(), shared);
-        } else {
-            assert!(!in_place.exists(), "the log the install removed is not beside the new store");
-        }
-    }
-}

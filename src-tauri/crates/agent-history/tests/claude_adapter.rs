@@ -297,34 +297,3 @@ fn a_projects_directory_can_be_selected_without_its_original_home() {
     assert_eq!(artifacts.len(), 1);
     assert_eq!(artifacts[0].relative_path, "custom/s.jsonl");
 }
-
-#[cfg(unix)]
-#[test]
-fn discovery_reports_symlinks_without_following_external_content() {
-    let root = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
-    write(outside.path(), "secret.jsonl", b"private");
-    fs::create_dir_all(root.path().join("projects/p")).unwrap();
-    std::os::unix::fs::symlink(
-        outside.path().join("secret.jsonl"),
-        root.path().join("projects/p/s.jsonl"),
-    )
-    .unwrap();
-    let (artifacts, issues) = discover(root.path());
-    assert!(artifacts.is_empty());
-    assert!(!issues.is_empty());
-}
-
-#[cfg(unix)]
-#[test]
-fn cowork_does_not_follow_a_symlinked_parent_of_its_projects_tree() {
-    let root = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
-    write(outside.path(), "projects/p/s.jsonl", b"private");
-    let body = root.path().join("local-agent-mode-sessions/account/org/local_session");
-    fs::create_dir_all(&body).unwrap();
-    std::os::unix::fs::symlink(outside.path(), body.join(".claude")).unwrap();
-    let (artifacts, issues) = discover(root.path());
-    assert!(artifacts.is_empty());
-    assert!(issues.iter().any(|issue| issue.code == "source-symlink-skipped"));
-}

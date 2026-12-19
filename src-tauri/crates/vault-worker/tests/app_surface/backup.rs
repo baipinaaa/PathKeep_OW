@@ -176,13 +176,7 @@ fn first_save_cancel_restart_and_retry_keep_original_scope() {
             .set_times(std::fs::FileTimes::new().set_accessed(sentinel_atime))
             .unwrap();
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(home.join(".pi/agent"), std::fs::Permissions::from_mode(0o000))
-            .unwrap();
-    }
-    let before = std::env::var_os("CHB_AGENT_TOOLS_HOME");
+        let before = std::env::var_os("CHB_AGENT_TOOLS_HOME");
     unsafe {
         std::env::set_var("CHB_AGENT_TOOLS_HOME", &home);
     }
@@ -342,13 +336,7 @@ fn first_save_cancel_restart_and_retry_keep_original_scope() {
         );
     }
     kinds::update_sources(&fixture.session,from_value(json!({"toolChanges":{"codex":false},"expectedToken":kinds::settings().unwrap().policy_token})).unwrap(),|_|{}).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(home.join(".pi/agent"), std::fs::Permissions::from_mode(0o700))
-            .unwrap();
-    }
-    for file in &untouched {
+        for file in &untouched {
         assert_eq!(std::fs::metadata(file).unwrap().accessed().unwrap(), sentinel_atime);
     }
     let denied = backups::control(&fixture.session, control(&old, "retry"), quiet).unwrap();

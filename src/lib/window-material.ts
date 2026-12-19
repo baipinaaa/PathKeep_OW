@@ -1,10 +1,8 @@
 /**
  * What the window is made of. Solid, the default, paints the soft gradient the
  * app has always had. Glass is the system's own translucent, blurred window
- * material: vibrancy on macOS, Mica on Windows 11.
- * Linux has no such material, so the choice is offered on macOS and Windows
- * only. A display preference, stored and applied before the first render like
- * the theme.
+ * material: Mica on Windows 11. A display preference, stored and applied
+ * before the first render like the theme.
  *
  * Responsible for: the preference, the `data-window-material` attribute the
  * stylesheet keys off, and asking the window for its effect. Not responsible
@@ -12,21 +10,15 @@
  */
 import { useState } from 'react'
 import { Effect, EffectState, getCurrentWindow } from '@tauri-apps/api/window'
-import { hasTauriGuestApi, isMacOsHost } from './runtime'
+import { hasTauriGuestApi } from './runtime'
 
 export type WindowMaterial = 'solid' | 'glass'
 
 const STORAGE_KEY = 'pathkeep-window-material'
 
-function isWindowsHost() {
-  return (
-    typeof navigator !== 'undefined' && /Win/.test(navigator.platform || '')
-  )
-}
-
-/** Whether this window can be glass: a desktop window on macOS or Windows. */
+/** Whether this window can be glass: a desktop window on Windows 11. */
 export function windowMaterialAvailable() {
-  return hasTauriGuestApi() && (isMacOsHost() || isWindowsHost())
+  return hasTauriGuestApi()
 }
 
 function readStoredMaterial(): WindowMaterial {
@@ -47,11 +39,10 @@ function applyMaterial(material: WindowMaterial) {
   void (
     effective === 'glass'
       ? window.setEffects({
-          // macOS: the sidebar material lets more of the desktop through than the
-          // window background one. Windows: Mica (Acrylic lags while resizing).
-          // Active: following the window's focus turned the glass flat whenever
-          // another window was in front.
-          effects: [Effect.Sidebar, Effect.Mica],
+          // Windows: Mica (Acrylic lags while resizing). Active: following the
+          // window's focus turned the glass flat whenever another window was in
+          // front.
+          effects: [Effect.Mica],
           state: EffectState.Active,
         })
       : window.clearEffects()

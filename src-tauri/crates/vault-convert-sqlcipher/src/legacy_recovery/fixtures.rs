@@ -126,23 +126,6 @@ pub(super) fn crash_mid_restore(
 
 /// Holds the archive write lock through a second open file description, so to this process
 /// it looks like another process holds it. Dropping the file releases it.
-#[cfg(unix)]
-pub(super) fn hold_write_lock_elsewhere(paths: &ProjectPaths) -> fs::File {
-    use std::os::fd::AsRawFd;
-    let path = marker(paths, ".pk-archive-write.lock");
-    fs::create_dir_all(path.parent().unwrap()).expect("archive dir");
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)
-        .expect("open lock file");
-    // SAFETY: flock on a valid, owned descriptor.
-    let held = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-    assert_eq!(held, 0, "the lock must be free when the test takes it");
-    file
-}
 
 /// Quality-matrix rule 2 for old-format files: config.json's at-rest mode (read through the real
 /// `load_config`) matches the header of each canonical file that exists.

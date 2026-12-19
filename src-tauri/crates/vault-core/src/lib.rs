@@ -106,10 +106,9 @@ pub use annotations::{
     AnnotationPage, get_annotation, list_annotations, replace_tags, search_annotations, set_notes,
 };
 pub use app_lock::{
-    app_lock_status, app_lock_status_with_biometric, clear_app_lock_passcode,
-    ensure_app_lock_unlocked, hydrate_app_lock_config, initialize_app_lock_session,
-    lock_app_session, set_app_lock_passcode, unlock_app_session, unlock_app_session_with_biometric,
-    validate_app_lock_change, validate_app_lock_config_with_biometric,
+    app_lock_status, clear_app_lock_passcode, ensure_app_lock_unlocked, hydrate_app_lock_config,
+    initialize_app_lock_session, lock_app_session, set_app_lock_passcode, unlock_app_session,
+    validate_app_lock_change, validate_app_lock_config,
 };
 #[cfg(test)]
 pub use archive::run_backup;
@@ -128,9 +127,7 @@ pub use archive::{
     run_snapshot_restore, search_history, suggested_export_name, wipe_all_data,
 };
 pub use browser_access::{
-    DISCOVERY_ISSUE_DISCOVERY_ERROR, DISCOVERY_ISSUE_FULL_DISK_ACCESS,
-    HISTORY_ISSUE_FILE_NOT_READABLE, classify_history_access_core, full_disk_access_applies,
-    is_permission_denied,
+    DISCOVERY_ISSUE_DISCOVERY_ERROR, HISTORY_ISSUE_FILE_NOT_READABLE, is_permission_denied,
 };
 pub use chrome::discover_profiles;
 pub use config::{

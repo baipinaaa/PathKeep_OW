@@ -257,8 +257,6 @@ impl ArchiveWriteLock {
         if try_lock_exclusive(&file)? {
             // We just became this process's lock owner. Surface the network-FS
             // hazard once, at acquisition, rather than on every deferred poll.
-            #[cfg(unix)]
-            warn_if_archive_volume_non_local(&lock_path);
             let inner = Arc::new(LockInner { file, path: lock_path.clone() });
             locks.insert(lock_path, Arc::downgrade(&inner));
             Ok(Some(ArchiveWriteLock { inner: Some(inner) }))
@@ -471,86 +469,6 @@ fn try_lock_exclusive(file: &File) -> Result<bool> {
             }
         }
     }
-}
-
-// --- best-effort non-local-volume detection -------------------------------------------
-
-/// Emits a loud, best-effort warning when the archive sentinel lives on a volume
-/// where `flock` may not actually serialize across machines/processes.
-///
-/// vault-core deliberately carries no logging-facade dependency, so this writes a
-/// best-effort line to stderr; the authoritative mitigation is the prominent
-/// module documentation and (later) the call sites, which can route this through
-/// the desktop log pipeline. This is a WARNING, never a hard refusal — using a
-/// network archive is the user's call; we just make the risk impossible to miss.
-#[cfg(unix)]
-fn warn_if_archive_volume_non_local(lock_path: &Path) {
-    if let Some(message) = non_local_archive_warning(lock_path) {
-        eprintln!("pathkeep: WARNING: {message}");
-    }
-}
-
-/// Builds the non-local-volume warning, or `None` when the volume looks local or
-/// detection is unavailable. Best-effort: it never blocks acquiring the lock.
-#[cfg(unix)]
-fn non_local_archive_warning(lock_path: &Path) -> Option<String> {
-    let fstype = archive_volume_fstype(lock_path)?;
-    if fstype_looks_non_local(&fstype) {
-        Some(format!(
-            "the archive write-lock sentinel is on a non-local volume (filesystem \"{fstype}\" at \
-             {}). POSIX flock is often emulated or local-only on network filesystems \
-             (SMB/CIFS/NFS/AFP/WebDAV), so a second machine or process can hold the lock at the \
-             same time and corrupt the archive. Keep the archive on a local disk.",
-            lock_path.display()
-        ))
-    } else {
-        None
-    }
-}
-
-/// `true` when `fstype` names a network filesystem on which `flock` cannot be
-/// trusted to serialize across hosts. Substring match keeps it robust to the
-/// platform-specific spellings (`smbfs`, `nfs`, `webdav` ...).
-#[cfg(unix)]
-fn fstype_looks_non_local(fstype: &str) -> bool {
-    const NETWORK_FS_MARKERS: [&str; 5] = ["smb", "cifs", "nfs", "afp", "webdav"];
-    let lowered = fstype.to_ascii_lowercase();
-    NETWORK_FS_MARKERS.iter().any(|marker| lowered.contains(marker))
-}
-
-/// Best-effort filesystem-type label of the volume backing `path`.
-///
-/// `None` means "unknown / could not determine" and is treated as local (no
-/// warning). macOS/iOS: the real `statfs.f_fstypename` (e.g. "apfs", "smbfs", "nfs").
-#[cfg(all(unix, any(target_os = "macos", target_os = "ios")))]
-fn archive_volume_fstype(path: &Path) -> Option<String> {
-    use std::os::unix::ffi::OsStrExt;
-    // A path with an interior NUL byte must NOT panic here — this runs
-    // under the manager mutex (acquire -> warn), so a panic would poison it and
-    // cascade-panic every future acquire. Treat an unrepresentable path as
-    // "unknown / local" (None), the same as any other detection failure.
-    let c_path = match std::ffi::CString::new(path.as_os_str().as_bytes()) {
-        Ok(c_path) => c_path,
-        Err(_) => return None,
-    };
-    // SAFETY: `statfs` only writes into the zeroed buffer; `c_path` is a valid
-    // NUL-terminated path pointer that outlives the call.
-    let mut buffer: libc::statfs = unsafe { std::mem::zeroed() };
-    let rc = unsafe { libc::statfs(c_path.as_ptr(), &mut buffer) };
-    if rc != 0 {
-        return None;
-    }
-    let name: Vec<u8> =
-        buffer.f_fstypename.iter().take_while(|&&byte| byte != 0).map(|&byte| byte as u8).collect();
-    Some(String::from_utf8_lossy(&name).into_owned())
-}
-
-/// Other unix: local-volume detection currently relies on macOS/iOS
-/// `statfs.f_fstypename`; rather than guess from Linux's numeric `f_type` we
-/// conservatively report "unknown" (None). Best-effort by contract.
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
-fn archive_volume_fstype(_path: &Path) -> Option<String> {
-    None
 }
 
 /// Test-only: holds the archive write lock via a RAW second open file description,

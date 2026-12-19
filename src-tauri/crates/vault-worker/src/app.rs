@@ -16,9 +16,8 @@
 //! docs already describe.
 
 use crate::context::{
-    current_app_lock_biometric_state, degrade_ai_status, degrade_intelligence_status,
-    hydrate_derived_config_state, load_hydrated_config, load_unlocked_config,
-    resolved_app_lock_status,
+    degrade_ai_status, degrade_intelligence_status, hydrate_derived_config_state,
+    load_hydrated_config, load_unlocked_config, resolved_app_lock_status,
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -26,14 +25,11 @@ use serde_json::Value;
 use vault_core::{
     ARCHIVE_RECOVERY_REQUIRED_PREFIX, AppConfig, AppSnapshot, ArchiveMode, ArchiveRecoveryReport,
     ArchiveUpgradeAssessment, ArchiveUpgradeProgress, DISCOVERY_ISSUE_DISCOVERY_ERROR,
-    DISCOVERY_ISSUE_FULL_DISK_ACCESS, LaunchRecovery, ReconcileReport, RuntimeDiagnostics,
-    ensure_app_lock_unlocked, full_disk_access_applies, hydrate_app_lock_config,
-    is_permission_denied, load_config, load_snapshot_reads, recover_archive_on_launch, save_config,
-    validate_app_lock_change,
+    LaunchRecovery, ReconcileReport, RuntimeDiagnostics, ensure_app_lock_unlocked,
+    hydrate_app_lock_config, load_config, load_snapshot_reads, recover_archive_on_launch,
+    save_config, validate_app_lock_change,
 };
-use vault_platform::{
-    FullDiskAccessProbe, discover_browser_profiles, keyring_status, probe_full_disk_access,
-};
+use vault_platform::{discover_browser_profiles, keyring_status};
 
 /// Rekey request payload used by desktop and worker command surfaces.
 ///
@@ -100,97 +96,30 @@ fn runtime_diagnostics_fallback(
 /// Browser discovery plus the reason the list is what it is.
 ///
 /// Bundling the two lets [`app_snapshot`] tell a genuine "no browsers installed" apart
-/// from a permission wall: the profile list ALONE cannot, because a Full Disk Access
-/// denial yields the SAME empty list a fresh machine does. `issue` carries the stable
-/// marker the onboarding UI keys on (see [`resolve_browser_discovery_issue_core`]).
+/// from a discovery error. `issue` carries the stable marker the onboarding UI keys on.
 pub(crate) struct BrowserDiscovery {
     pub(crate) found: vault_core::chrome::DiscoveredProfiles,
     pub(crate) issue: Option<String>,
 }
 
-/// Discovers browser profiles and classifies WHY the result is what it is, combining the
-/// discovery outcome with an INDEPENDENT Full Disk Access probe.
-///
-/// The probe matters even when discovery does not error: on some macOS setups a TCC wall
-/// makes discovery silently skip a browser (its path "does not exist") instead of
-/// surfacing an error, so an empty list with no error can still be a permission problem.
+/// Discovers browser profiles and classifies why the result is what it is.
 pub(crate) fn snapshot_browser_profiles(vault: Option<&vault_core::Vault>) -> BrowserDiscovery {
-    let probe = probe_full_disk_access();
     match discover_browser_profiles(vault) {
         Ok(found) => {
-            let issue = if found.profiles.is_empty() && !found.issues.is_empty() {
-                let denied =
-                    found.issues.iter().any(|issue| issue.code == "source-permission-denied");
-                resolve_browser_discovery_issue(Err(()), denied, probe)
-            } else {
-                resolve_browser_discovery_issue(Ok(found.profiles.len()), false, probe)
-            };
+            let issue = (found.profiles.is_empty() && !found.issues.is_empty())
+                .then(|| DISCOVERY_ISSUE_DISCOVERY_ERROR.to_string());
             BrowserDiscovery { found, issue }
         }
-        Err(error) => browser_profiles_fallback(&error, probe),
+        Err(error) => browser_profiles_fallback(&error),
     }
 }
 
-/// Records a discovery failure and returns an empty list carrying the CLASSIFIED reason,
-/// so an onboarding user sees WHY (a Full Disk Access wall, or a surfaced error) instead
-/// of a silent "found 0 browsers". `vault-core` stays log-free, so the warning is emitted
-/// here as before — but the signal is no longer swallowed.
-fn browser_profiles_fallback(
-    error: &anyhow::Error,
-    probe: FullDiskAccessProbe,
-) -> BrowserDiscovery {
+/// Records a discovery failure and returns an empty list carrying the classified reason.
+fn browser_profiles_fallback(error: &anyhow::Error) -> BrowserDiscovery {
     log::warn!(target: "pathkeep::app_snapshot", "browser discovery fallback during shell bootstrap: {error:#}");
-    let issue = resolve_browser_discovery_issue(Err(()), is_permission_denied(error), probe);
-    BrowserDiscovery { found: Default::default(), issue }
-}
-
-/// Thin host wrapper over [`resolve_browser_discovery_issue_core`] that supplies the real
-/// OS facts: whether Full Disk Access applies on this host, and whether the probe
-/// concluded `Denied`.
-fn resolve_browser_discovery_issue(
-    discovery: Result<usize, ()>,
-    error_is_permission_denied: bool,
-    probe: FullDiskAccessProbe,
-) -> Option<String> {
-    resolve_browser_discovery_issue_core(
-        discovery,
-        error_is_permission_denied,
-        full_disk_access_applies(),
-        probe == FullDiskAccessProbe::Denied,
-    )
-}
-
-/// Decides the snapshot's `browser_discovery_issue` marker from a discovery outcome plus
-/// an INDEPENDENT Full Disk Access probe. Every OS-specific fact is injected so the
-/// precedence is fully unit-testable on any host without real TCC.
-///
-/// Precedence (the exact contract the front end consumes):
-/// 1. Discovery ERRORED and the error is a permission denial on a Full-Disk-Access host
-///    (macOS), OR the probe independently reports `Denied` ⇒ `Some("macos-full-disk-access")`.
-/// 2. Discovery ERRORED for any other reason ⇒ `Some("discovery-error")` (surfaced, never
-///    hidden as "no browsers").
-/// 3. Discovery SUCCEEDED but returned ZERO profiles AND the probe reports `Denied` ⇒
-///    `Some("macos-full-disk-access")` — the headline silent-skip case, where a TCC wall
-///    made discovery find nothing without erroring.
-/// 4. Otherwise ⇒ `None`. A populated list is neutral, and a genuinely empty list with
-///    Full Disk Access granted / inconclusive / not-applicable stays `None`, so a fresh
-///    install is never mistaken for a permission wall (no false nag).
-fn resolve_browser_discovery_issue_core(
-    discovery: Result<usize, ()>,
-    error_is_permission_denied: bool,
-    fda_applies: bool,
-    probe_denied: bool,
-) -> Option<String> {
-    match discovery {
-        Err(()) => {
-            if (error_is_permission_denied && fda_applies) || probe_denied {
-                Some(DISCOVERY_ISSUE_FULL_DISK_ACCESS.to_string())
-            } else {
-                Some(DISCOVERY_ISSUE_DISCOVERY_ERROR.to_string())
-            }
-        }
-        Ok(profile_count) => (profile_count == 0 && probe_denied)
-            .then(|| DISCOVERY_ISSUE_FULL_DISK_ACCESS.to_string()),
+    BrowserDiscovery {
+        found: Default::default(),
+        issue: Some(DISCOVERY_ISSUE_DISCOVERY_ERROR.to_string()),
     }
 }
 
@@ -305,7 +234,7 @@ pub fn save_user_config_with_vault(
     let control = vault_core::ControlGate::acquire(&paths);
     let previous_config = load_hydrated_config(&paths)
         .context("loading the current configuration before saving user changes")?;
-    // Settings (including App Lock's own enabled/biometric fields) must not be
+    // Settings (including App Lock's own fields) must not be
     // mutated while the session is locked: otherwise the lock could be disabled
     // out from under itself without the passcode. Enabling the lock from an
     // unlocked session, and all initial setup, still pass this no-op check.
@@ -343,12 +272,7 @@ pub fn save_user_config_with_vault(
     }
     hydrate_derived_config_state(&mut next_config);
     hydrate_app_lock_config(&paths, &mut next_config)?;
-    validate_app_lock_change(
-        &paths,
-        &previous_config,
-        &next_config,
-        current_app_lock_biometric_state(),
-    )?;
+    validate_app_lock_change(&paths, &previous_config, &next_config)?;
     let warning = vault_core::config::save_config_with_durability_warning(&control, &next_config)?;
     drop(control);
     // The queue is in a database, which no one waits on while holding the control's gate. If it
@@ -583,12 +507,7 @@ where
     }
     hydrate_derived_config_state(&mut next_config);
     hydrate_app_lock_config(&paths, &mut next_config)?;
-    validate_app_lock_change(
-        &paths,
-        &previous_config,
-        &next_config,
-        current_app_lock_biometric_state(),
-    )?;
+    validate_app_lock_change(&paths, &previous_config, &next_config)?;
     if is_native(&paths) {
         match recover_archive_on_launch(&paths, &next_config)? {
             LaunchRecovery::Healed { to_mode, .. } => next_config.archive_mode = to_mode,
@@ -867,28 +786,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn snapshot_surfaces_a_permission_denial_instead_of_swallowing_it() {
-        // The exact shape onboarding used to turn into a silent empty-with-None: an FDA
-        // denial (`Operation not permitted`) while reading a browser data directory.
+    fn snapshot_surfaces_a_discovery_error_instead_of_swallowing_it() {
         let denied = anyhow::Error::new(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
-            "Operation not permitted",
+            "Access is denied",
         ))
-        .context("reading /Users/me/Library/Application Support/Google/Chrome");
+        .context("reading Chrome data directory");
 
-        let fallback = browser_profiles_fallback(&denied, FullDiskAccessProbe::Inconclusive);
+        let fallback = browser_profiles_fallback(&denied);
         assert!(fallback.found.profiles.is_empty(), "a denied discovery still yields no profiles");
-        assert!(
-            fallback.issue.is_some(),
-            "the swallow is fixed: a discovery failure must carry a reason, never a silent None"
-        );
-
-        // On a Full-Disk-Access host that reason is the actionable FDA marker. The core
-        // proves the verdict independent of the test host's own OS.
-        assert_eq!(
-            resolve_browser_discovery_issue_core(Err(()), true, true, false).as_deref(),
-            Some(DISCOVERY_ISSUE_FULL_DISK_ACCESS),
-            "a permission denial on a Full Disk Access host is the headline FDA case"
-        );
+        assert_eq!(fallback.issue.as_deref(), Some(DISCOVERY_ISSUE_DISCOVERY_ERROR));
     }
 }

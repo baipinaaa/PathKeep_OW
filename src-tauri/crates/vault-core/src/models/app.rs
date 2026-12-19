@@ -58,7 +58,6 @@ pub enum LanguagePreference {
 pub struct AppLockConfig {
     pub enabled: bool,
     pub idle_timeout_minutes: u64,
-    pub biometric_enabled: bool,
     pub passcode_enabled: bool,
     pub passcode_configured: bool,
     pub recovery_hint: Option<String>,
@@ -70,22 +69,11 @@ impl Default for AppLockConfig {
         Self {
             enabled: false,
             idle_timeout_minutes: 5,
-            biometric_enabled: false,
             passcode_enabled: true,
             passcode_configured: false,
             recovery_hint: None,
         }
     }
-}
-
-/// Host biometric capability state surfaced to the desktop shell.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "kebab-case")]
-pub enum AppLockBiometricState {
-    TouchIdAvailable,
-    TouchIdUnavailable,
-    #[default]
-    Unsupported,
 }
 
 /// Runtime App Lock status shown by the shell.
@@ -95,9 +83,6 @@ pub struct AppLockStatus {
     pub enabled: bool,
     pub locked: bool,
     pub idle_timeout_minutes: u64,
-    pub biometric_available: bool,
-    pub biometric_enabled: bool,
-    pub biometric_state: AppLockBiometricState,
     pub passcode_enabled: bool,
     pub passcode_configured: bool,
     pub config_path: String,
@@ -120,24 +105,11 @@ pub struct AppLockStatus {
 /// Stable code for "App Lock only guards the UI session, not data at rest".
 pub const APP_LOCK_NOTE_UI_SESSION_ONLY: &str = "ui-session-only";
 
-/// Stable code for "Touch ID can unlock this session".
-pub const APP_LOCK_NOTE_TOUCH_ID_AVAILABLE: &str = "touch-id-available";
-
-/// Stable code for "Touch ID exists but cannot be used right now".
-pub const APP_LOCK_NOTE_TOUCH_ID_UNAVAILABLE: &str = "touch-id-unavailable";
-
-/// Stable code for "this Linux build is passcode-only".
-pub const APP_LOCK_NOTE_BIOMETRIC_LINUX_PASSCODE_ONLY: &str = "biometric-linux-passcode-only";
-
-/// Stable code for "biometric unlock is not wired into this build".
-pub const APP_LOCK_NOTE_BIOMETRIC_NOT_WIRED: &str = "biometric-not-wired";
-
 /// Unlock request payload sent from the shell to the worker.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UnlockAppSessionRequest {
     pub passcode: Option<String>,
-    pub use_biometric: bool,
 }
 
 /// Request payload for configuring an App Lock passcode.

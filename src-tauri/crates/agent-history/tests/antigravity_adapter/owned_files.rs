@@ -37,26 +37,3 @@ fn captures_installed_and_log_named_files_inside_owned_directories() {
             .any(|f| f.relative_path.contains(".git/") || f.relative_path == "logs/runtime.log")
     );
 }
-
-#[cfg(unix)]
-#[test]
-fn reports_symlinks_at_each_owned_directory_boundary() {
-    use std::os::unix::fs::symlink;
-    let tmp = tempdir().unwrap();
-    let root = SourceRoot { harness: Harness::Antigravity, root: tmp.path().join("tool") };
-    let target = tmp.path().join("outside");
-    fs::create_dir(&target).unwrap();
-    write(&target, "outside.txt", b"outside");
-    for rel in
-        ["conversations".into(), format!("brain/{MAIN}"), format!("browser_recordings/{CHILD}")]
-    {
-        let p = root.root.join(rel);
-        fs::create_dir_all(p.parent().unwrap()).unwrap();
-        symlink(&target, p).unwrap();
-    }
-    let mut issues = vec![];
-    adapter(root.harness)
-        .discover(&root, &mut |_| panic!("followed a symlink"), &mut issues)
-        .unwrap();
-    assert_eq!(issues.iter().filter(|d| d.code == "symlink_skipped").count(), 3);
-}

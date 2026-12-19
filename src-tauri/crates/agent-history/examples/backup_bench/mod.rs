@@ -663,18 +663,7 @@ fn job_rates(reads: u64, writes: u64, saved: u64) -> String {
     format!("reads={:.3} writes={:.3}", reads as f64 / saved as f64, writes as f64 / saved as f64)
 }
 
-#[cfg(unix)]
-fn cpu_seconds() -> io::Result<(f64, f64)> {
-    let mut usage = std::mem::MaybeUninit::uninit();
-    // SAFETY: getrusage initializes the pointed-to rusage on success.
-    if unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let usage = unsafe { usage.assume_init() };
-    let seconds = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
-    Ok((seconds(usage.ru_utime), seconds(usage.ru_stime)))
-}
-#[cfg(windows)]
+
 fn cpu_seconds() -> io::Result<(f64, f64)> {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};

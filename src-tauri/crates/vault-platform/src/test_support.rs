@@ -1,9 +1,7 @@
-//! Shared test environment helpers for platform adapters.
+//! Shared test environment helpers for native platform adapters.
 //!
 //! These helpers keep platform tests deterministic by centralizing environment
-//! overrides for the keyring, scheduler labels and the LaunchAgents folder.
-
-use std::path::PathBuf;
+//! overrides for the keyring and scheduler labels.
 
 /// Released keyring service name retained for compatibility assertions; runtime defaults use CURRENT.
 pub const DEFAULT_KEYRING_SERVICE: &str =
@@ -20,13 +18,10 @@ pub const TEST_KEYRING_SERVICE_ENV: &str = "PATHKEEP_PLATFORM_TEST_KEYRING_SERVI
 pub const TEST_SCHEDULE_LABEL_ENV: &str = "PATHKEEP_PLATFORM_TEST_SCHEDULE_LABEL";
 /// Env var override for the Windows Task Scheduler user id used in tests.
 pub const TEST_WINDOWS_USER_ID_ENV: &str = "PATHKEEP_PLATFORM_TEST_WINDOWS_USER_ID";
-/// Env var override for the test LaunchAgents directory.
-pub const TEST_LAUNCH_AGENTS_DIR_ENV: &str = "PATHKEEP_PLATFORM_TEST_LAUNCH_AGENTS_DIR";
-/// A file of this name in the test keyring's directory makes the keyring unavailable, as on a
-/// Linux without a secret service: nothing is read or saved, and its status says so.
+/// A file of this name in the test keyring's directory makes the keyring unavailable.
 pub const TEST_KEYRING_UNAVAILABLE_FILE: &str = "unavailable";
 /// A file of this name makes the test keyring refuse to save while it still reads and removes,
-/// as a macOS keychain does when the user denies an update to an item they can read.
+/// as Windows Credential Manager can when a user denies an update to an item they can read.
 pub const TEST_KEYRING_REFUSES_WRITES_FILE: &str = "refuses-writes";
 
 /// The name of the file that holds one secret in the test keyring.
@@ -48,7 +43,6 @@ pub fn keyring_secret_file_name(service: &str, user: &str) -> String {
 }
 
 const LEGACY_TEST_KEYRING_DIR_ENV: &str = "CHB_TEST_KEYRING_DIR";
-const LEGACY_TEST_LAUNCH_AGENTS_DIR_ENV: &str = "CHB_TEST_LAUNCH_AGENTS_DIR";
 
 /// Returns the service name tests should use for native-keyring isolation.
 pub fn keyring_service() -> String {
@@ -66,34 +60,21 @@ pub fn schedule_label() -> String {
         .unwrap_or_else(|| vault_build::CURRENT.identity().schedule_label.to_string())
 }
 
-/// Returns an override for the macOS LaunchAgents directory when tests provide one.
-///
-/// Non-distribution builds only, like the keyring redirect: a distribution must always
-/// install into the real `~/Library/LaunchAgents`.
-pub(crate) fn launch_agents_dir_override() -> Option<PathBuf> {
-    if vault_build::CURRENT.is_distribution() {
-        return None;
-    }
-    std::env::var_os(TEST_LAUNCH_AGENTS_DIR_ENV)
-        .or_else(|| std::env::var_os(LEGACY_TEST_LAUNCH_AGENTS_DIR_ENV))
-        .map(PathBuf::from)
-}
-
 /// Returns the file-backed keyring directory when tests opt into one.
 ///
 /// Distribution builds must NEVER honor the redirect env vars: doing so would let an
 /// attacker-controlled launch environment force PathKeep to persist the archive master key
-/// and provider API keys as plaintext files instead of the OS keychain. Non-distribution
+/// and provider API keys as plaintext files instead of Credential Manager. Non-distribution
 /// builds include `cargo test`, `tauri dev` (the e2e/desktop-bridge harness) and ordinary local
 /// `--release` builds, so the test redirect stays available where it is needed and is inert
 /// in shipped distribution binaries.
-pub(crate) fn test_keyring_dir() -> Option<PathBuf> {
+pub(crate) fn test_keyring_dir() -> Option<std::path::PathBuf> {
     if vault_build::CURRENT.is_distribution() {
         return None;
     }
     std::env::var_os(TEST_KEYRING_DIR_ENV)
         .or_else(|| std::env::var_os(LEGACY_TEST_KEYRING_DIR_ENV))
-        .map(PathBuf::from)
+        .map(std::path::PathBuf::from)
 }
 
 #[cfg(test)]

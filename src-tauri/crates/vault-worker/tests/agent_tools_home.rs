@@ -27,10 +27,8 @@ const ROOTS: [(&str, &str, bool); 10] = [
     (".gemini/antigravity-backup", BODY, true),
     ("Claude", "claude-code-sessions/account/session.json", true),
 ];
-#[cfg(windows)]
+
 const DEVIN: &str = "devin/cli";
-#[cfg(not(windows))]
-const DEVIN: &str = ".local/share/devin/cli";
 
 #[test]
 fn one_override_isolates_presence_preview_and_capture_defaults() {
@@ -109,13 +107,9 @@ fn one_override_isolates_presence_preview_and_capture_defaults() {
             .unwrap()
             .set_times(fs::FileTimes::new().set_accessed(old))
             .unwrap();
-        #[cfg(unix)]
-        fs::File::open(&dir).unwrap().set_times(fs::FileTimes::new().set_accessed(old)).unwrap();
-        watched.push(file);
+                watched.push(file);
     }
-    #[cfg(target_os = "linux")]
-    let opens = watch_opens(&watched);
-    let status = child.status().unwrap();
+        let status = child.status().unwrap();
     let empty_status = child.env(OVERRIDE, "").status().unwrap();
     let missing = temp.path().join("no-tools-installed");
     let missing_status = child.env(OVERRIDE, &missing).env(CHILD, &missing).status().unwrap();
@@ -125,13 +119,7 @@ fn one_override_isolates_presence_preview_and_capture_defaults() {
             assert_eq!(meta.accessed().unwrap(), old, "accessed {}", path.display());
         }
     }
-    #[cfg(target_os = "linux")]
-    {
-        use std::io::Read;
-        let error = (&opens).read(&mut [0; 4096]).expect_err("opened a decoy");
-        assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
-    }
-    assert!(status.success() && empty_status.success() && missing_status.success());
+        assert!(status.success() && empty_status.success() && missing_status.success());
 }
 
 fn check_empty_preview(request: serde_json::Value) {
@@ -196,25 +184,4 @@ fn check_worker(home: &Path) {
         assert_eq!(row["counts"]["sourceBytes"], bytes, "{}", path.display());
     }
     assert_eq!(paths(default_sources()), expected);
-}
-
-#[cfg(target_os = "linux")]
-fn watch_opens(paths: &[PathBuf]) -> fs::File {
-    use std::{
-        ffi::CString,
-        os::{
-            fd::{AsRawFd, FromRawFd},
-            unix::ffi::OsStrExt,
-        },
-    };
-    let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-    assert!(fd >= 0);
-    let file = unsafe { fs::File::from_raw_fd(fd) };
-    for path in paths {
-        let path = CString::new(path.as_os_str().as_bytes()).unwrap();
-        assert!(
-            unsafe { libc::inotify_add_watch(file.as_raw_fd(), path.as_ptr(), libc::IN_OPEN) } >= 0
-        );
-    }
-    file
 }

@@ -7,7 +7,6 @@
 //!
 //! ## Not responsible for
 //! - Backup execution.
-//! - macOS LaunchAgent or Linux systemd behavior.
 //!
 //! ## Dependencies
 //! - Parent scheduler facade for shared status initialization.
@@ -189,7 +188,7 @@ fn current_windows_task_user_id() -> Result<String> {
         Ok("PATHKEEP_TEST\\CurrentUser".to_string())
     }
 
-    #[cfg(all(not(test), target_os = "windows"))]
+    #[cfg(not(test))]
     {
         if let Some(user_id) = whoami_windows_user_id()? {
             return Ok(user_id);
@@ -199,18 +198,13 @@ fn current_windows_task_user_id() -> Result<String> {
         }
         anyhow::bail!("resolving current Windows user for Task Scheduler");
     }
-
-    #[cfg(all(not(test), not(target_os = "windows")))]
-    {
-        Ok("PathKeep\\CurrentUser".to_string())
-    }
 }
 
 fn configured_windows_task_user_id() -> Option<String> {
     env::var(TEST_WINDOWS_USER_ID_ENV).ok().and_then(non_empty_trimmed)
 }
 
-#[cfg(all(not(test), target_os = "windows"))]
+#[cfg(not(test))]
 fn whoami_windows_user_id() -> Result<Option<String>> {
     let output = vault_build::command("whoami")
         .output()
@@ -221,7 +215,7 @@ fn whoami_windows_user_id() -> Result<Option<String>> {
     Ok(non_empty_trimmed(String::from_utf8_lossy(&output.stdout).to_string()))
 }
 
-#[cfg(all(not(test), target_os = "windows"))]
+#[cfg(not(test))]
 fn windows_user_id_from_env() -> Option<String> {
     let username = env::var("USERNAME").ok().and_then(non_empty_trimmed)?;
     if username.contains('\\') || username.contains('@') {
@@ -455,7 +449,6 @@ fn write_windows_task_xml(plan: &SchedulePlan, paths: &ProjectPaths) -> Result<P
     Ok(target_path)
 }
 
-#[cfg(not(test))]
 fn describe_process_output(action: &str, target: &str, output: &Output) -> String {
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -539,7 +532,6 @@ fn sandbox_schtasks(store: &Path, args: &[String]) -> Result<SchtasksOutcome> {
     anyhow::bail!("sandbox schtasks does not emulate: {}", args.join(" "))
 }
 
-#[cfg(not(test))]
 fn native_schtasks(args: &[String]) -> Result<SchtasksOutcome> {
     let output =
         vault_build::command("schtasks").args(args).output().context("running schtasks.exe")?;

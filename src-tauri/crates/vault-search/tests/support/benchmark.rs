@@ -92,25 +92,7 @@ pub fn disk_bytes(path: &Path) -> u64 {
 pub fn uptime() -> String {
     String::from_utf8(Command::new("uptime").output().unwrap().stdout).unwrap().trim().to_owned()
 }
-#[cfg(target_os = "macos")]
-pub fn rss_mib() -> f64 {
-    let mut info = std::mem::MaybeUninit::<libc::mach_task_basic_info>::uninit();
-    let mut count = libc::MACH_TASK_BASIC_INFO_COUNT;
-    // Ask only about this process. task_info fills the correctly sized C structure
-    // on success and never retains either output pointer.
-    #[allow(deprecated)]
-    let status = unsafe {
-        libc::task_info(
-            libc::mach_task_self(),
-            libc::MACH_TASK_BASIC_INFO,
-            info.as_mut_ptr().cast(),
-            &mut count,
-        )
-    };
-    assert_eq!(status, libc::KERN_SUCCESS);
-    unsafe { info.assume_init() }.resident_size as f64 / 1048576.
-}
-#[cfg(not(target_os = "macos"))]
+
 pub fn rss_mib() -> f64 {
     let stat = std::fs::read_to_string("/proc/self/statm").unwrap();
     let pages: f64 = stat.split_whitespace().nth(1).unwrap().parse().unwrap();

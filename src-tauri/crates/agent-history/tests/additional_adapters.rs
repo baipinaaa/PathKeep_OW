@@ -309,27 +309,3 @@ fn task_discovery_keeps_both_native_views_without_double_normalizing_or_reading_
             && a.kind == ArtifactKind::Transcript)
     );
 }
-
-#[cfg(unix)]
-#[test]
-fn discovery_never_follows_task_symlinks() {
-    let root = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
-    fs::create_dir(root.path().join("tasks")).unwrap();
-    fs::write(outside.path().join("api_conversation_history.json"), "[]").unwrap();
-    std::os::unix::fs::symlink(outside.path(), root.path().join("tasks/linked")).unwrap();
-    let mut artifacts = Vec::new();
-    let mut issues = Vec::new();
-    ClineAdapter
-        .discover(
-            &SourceRoot { harness: Harness::Cline, root: root.path().to_owned() },
-            &mut |artifact| {
-                artifacts.push(artifact);
-                Ok(())
-            },
-            &mut issues,
-        )
-        .unwrap();
-    assert!(artifacts.is_empty());
-    assert!(issues.iter().any(|d| d.code == "symlink_skipped"));
-}

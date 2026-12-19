@@ -34,8 +34,6 @@ mod move_copies_tests;
 mod restore_tests;
 #[cfg(test)]
 mod retention_tests;
-#[cfg(all(test, unix))]
-mod rewrap_crash_tests;
 #[cfg(test)]
 mod safety_copy_tests;
 #[cfg(test)]

@@ -257,28 +257,6 @@ fn older_deepseek_files_are_notes_and_only_a_newer_version_needs_attention() {
     assert_eq!(notes["newNoteCount"], "0");
 }
 
-#[cfg(unix)]
-#[test]
-fn a_selected_file_with_denied_read_permission_requires_attention() {
-    use std::os::unix::fs::PermissionsExt;
-    let f = Fixture::new(true);
-    let root = f.temp.path().join("pi");
-    pi(&root.join("sessions/readable.jsonl"), "readable", 3);
-    let grant = review(&f, &root, "pi");
-    let protected = root.join("sessions/private.jsonl");
-    pi(&protected, "private", 3);
-    std::fs::set_permissions(&protected, std::fs::Permissions::from_mode(0o000)).unwrap();
-    if std::fs::File::open(&protected).is_ok() {
-        // A privileged test runner can read this inode despite its mode.
-        return;
-    }
-    let (task, run) = finished(&f, |e| backups::enable(&f.session, enable_request(&grant), e));
-    assert_eq!(task["attention"], true);
-    assert_eq!(run["result"], "partial");
-    assert_eq!(run["summary"]["filesCaptured"], "1");
-    assert_eq!(run["summary"]["unavailable"], "1");
-    assert_eq!(run["warnings"][0]["code"], "source_capture_unavailable");
-}
 
 #[test]
 fn publication_failure_stops_capture_and_keeps_the_committed_prefix() {
@@ -531,29 +509,3 @@ fn an_attachment_gone_before_the_backup_is_a_note_on_its_conversation() {
 
 /// The run summary counts what couldn't be saved by tool and reason, exactly, however many
 /// samples the run keeps.
-#[cfg(unix)]
-#[test]
-fn files_the_backup_could_not_read_are_counted_by_reason() {
-    use std::os::unix::fs::PermissionsExt;
-    let f = Fixture::new(true);
-    let root = f.temp.path().join("pi");
-    pi(&root.join("sessions/readable.jsonl"), "readable", 3);
-    let grant = review(&f, &root, "pi");
-    for name in ["one", "two"] {
-        let protected = root.join(format!("sessions/{name}.jsonl"));
-        pi(&protected, name, 3);
-        std::fs::set_permissions(&protected, std::fs::Permissions::from_mode(0o000)).unwrap();
-        if std::fs::File::open(&protected).is_ok() {
-            // A privileged test runner can read this inode despite its mode.
-            return;
-        }
-    }
-    let (_, run) = finished(&f, |e| backups::enable(&f.session, enable_request(&grant), e));
-    assert_eq!(run["result"], "partial");
-    assert_eq!(
-        run["warningGroups"],
-        json!([{"tool":"pi","code":"source_capture_unavailable","detail":null,"count":"2"}]),
-        "{run}"
-    );
-    assert_eq!(run["noteGroups"], json!([]));
-}

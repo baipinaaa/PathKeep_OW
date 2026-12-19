@@ -68,7 +68,6 @@ mod unchanged;
 pub use timing::BackupPhaseTimes;
 pub(crate) use timing::PhaseTimer;
 mod unreadable;
-#[cfg(any(windows, test))]
 mod windows_paths;
 mod writer;
 

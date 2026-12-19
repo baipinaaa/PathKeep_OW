@@ -16,20 +16,12 @@
 
 use std::{ffi::OsStr, process::Command};
 
-/// `Command::new`, except that on Windows the program gets no console window.
+/// `Command::new`, except that the program gets no console window.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
-    let mut command = Command::new(program);
-    without_console(&mut command);
-    command
-}
-
-#[cfg(windows)]
-fn without_console(command: &mut Command) {
     use std::os::windows::process::CommandExt;
+    let mut command = Command::new(program);
     // `CREATE_NO_WINDOW`, one of the Windows process creation flags.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     command.creation_flags(CREATE_NO_WINDOW);
+    command
 }
-
-#[cfg(not(windows))]
-fn without_console(_: &mut Command) {}

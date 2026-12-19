@@ -18,21 +18,16 @@
 
 use crate::{
     app::RekeyRequest,
-    context::{
-        current_app_lock_biometric_state, load_hydrated_config, load_unlocked_config,
-        resolved_app_lock_status,
-    },
+    context::{load_hydrated_config, load_unlocked_config, resolved_app_lock_status},
 };
 use anyhow::Result;
 use vault_core::{
     AiProviderSecretInput, AppLockStatus, ArchiveMode, KeyringStatusReport,
-    clear_app_lock_passcode, lock_app_session, set_app_lock_passcode,
-    unlock_app_session_with_biometric,
+    clear_app_lock_passcode, lock_app_session, set_app_lock_passcode, unlock_app_session,
 };
 use vault_platform::{
-    authenticate_app_lock_biometric, keyring_clear_database_key, keyring_clear_provider_api_key,
-    keyring_get_database_key, keyring_set_database_key, keyring_set_provider_api_key,
-    keyring_status,
+    keyring_clear_database_key, keyring_clear_provider_api_key, keyring_get_database_key,
+    keyring_set_database_key, keyring_set_provider_api_key, keyring_status,
 };
 
 /// Loads the App Lock status without requiring the archive to be unlocked.
@@ -90,27 +85,13 @@ pub fn lock_app_ui_session(reason: Option<&str>) -> Result<AppLockStatus> {
     resolved_app_lock_status(&paths, &config)
 }
 
-/// Unlocks the current UI session, optionally using biometrics.
+/// Unlocks the current UI session with the configured passcode.
 pub fn unlock_app_ui_session(
     request: &vault_core::UnlockAppSessionRequest,
 ) -> Result<AppLockStatus> {
     let paths = vault_core::project_paths()?;
     let config = load_hydrated_config(&paths)?;
-    unlock_app_session_with_biometric(
-        &paths,
-        &config,
-        request,
-        current_app_lock_biometric_state(),
-        authenticate_app_lock_biometric_result,
-    )
-}
-
-fn authenticate_app_lock_biometric_result() -> Result<()> {
-    authenticate_app_lock_biometric().map_err(biometric_authentication_error)
-}
-
-fn biometric_authentication_error(message: String) -> anyhow::Error {
-    anyhow::Error::msg(message)
+    unlock_app_session(&paths, &config, request)
 }
 
 /// Previews the archive rewrite that a rekey/mode switch would perform.

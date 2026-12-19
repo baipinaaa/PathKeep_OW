@@ -2,9 +2,6 @@
 //! Not responsible for: v0.5 release compatibility, future roles, UI, or power-loss guarantees.
 //! Each scenario owns synthetic browser, keyring, scheduler and archive roots inside this clone.
 
-#[cfg(target_os = "linux")]
-#[path = "vault_lifecycle/browser_sources.rs"]
-mod browser_sources;
 #[path = "vault_lifecycle/chromium_visits.rs"]
 mod chromium_visits;
 #[path = "vault_lifecycle/contracts.rs"]

@@ -24,12 +24,9 @@ use tokio::runtime::Runtime;
 use vault_core::{
     AiIndexStatus, AiProviderConfig, AiProviderPurpose, AiProviderRuntime, AiSearchNote,
     AiSearchResponse, AppConfig, AppLockStatus, IntelligenceStatus, SecretString, ai_index_status,
-    ai_queue, app_lock_status_with_biometric, ensure_app_lock_unlocked, hydrate_app_lock_config,
-    load_config,
+    ai_queue, app_lock_status, ensure_app_lock_unlocked, hydrate_app_lock_config, load_config,
 };
-use vault_platform::{
-    app_lock_biometric_state, keyring_get_provider_api_key, provider_api_key_saved,
-};
+use vault_platform::{keyring_get_provider_api_key, provider_api_key_saved};
 
 /// Builds the short-lived Tokio runtime used by blocking worker entrypoints.
 ///
@@ -95,17 +92,12 @@ pub(crate) fn load_background_backup_config(paths: &vault_core::ProjectPaths) ->
     Ok(config)
 }
 
-/// Reads the current host biometric capability snapshot.
-pub(crate) fn current_app_lock_biometric_state() -> vault_core::AppLockBiometricState {
-    app_lock_biometric_state()
-}
-
-/// Resolves the App Lock status with the current biometric capability folded in.
+/// Resolves the App Lock status.
 pub(crate) fn resolved_app_lock_status(
     paths: &vault_core::ProjectPaths,
     config: &AppConfig,
 ) -> Result<AppLockStatus> {
-    app_lock_status_with_biometric(paths, config, current_app_lock_biometric_state())
+    app_lock_status(paths, config)
 }
 
 /// Loads the semantic-index read model, degrading to an honest warning on error.

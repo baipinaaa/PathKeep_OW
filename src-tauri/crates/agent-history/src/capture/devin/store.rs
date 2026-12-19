@@ -63,19 +63,14 @@ pub(super) struct Store {
     deadline: Instant,
     path: PathBuf,
     identity: std::fs::Metadata,
-    #[cfg(windows)]
     witness: same_file::Handle,
 }
 
 impl Store {
     pub(super) fn open(path: &Path, root: &Path, cancel: &CancelToken) -> Result<Self> {
         let path = files::ensure_source_path(path, root)?;
-        #[cfg(windows)]
         let witness = same_file::Handle::from_path(&path)?;
-        #[cfg(windows)]
         let identity = witness.as_file().metadata()?;
-        #[cfg(not(windows))]
-        let identity = path.symlink_metadata()?;
         let (db, deadline) =
             sqlite::open_snapshot(&path, &Default::default(), &|| cancel.check().is_err())?;
         Ok(Self {
@@ -83,7 +78,6 @@ impl Store {
             deadline,
             path,
             identity,
-            #[cfg(windows)]
             witness,
         })
     }
@@ -139,18 +133,9 @@ impl Store {
     }
 
     pub(super) fn finish<T>(self, released: impl FnOnce() -> T) -> (T, bool) {
-        #[cfg(windows)]
-        {
-            drop(self.db);
-            let result = released();
-            (result, files::matches_released_witness(&self.path, &self.witness))
-        }
-        #[cfg(not(windows))]
-        {
-            // The transaction has ended. Keep SQLite's inode pinned for the final stat.
-            let result = released();
-            (result, self.still_current())
-        }
+        drop(self.db);
+        let result = released();
+        (result, files::matches_released_witness(&self.path, &self.witness))
     }
 }
 

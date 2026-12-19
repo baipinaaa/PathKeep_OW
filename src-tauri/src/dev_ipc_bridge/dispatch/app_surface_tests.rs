@@ -439,14 +439,7 @@ async fn storage_counts_every_kind(state: &DevIpcBridgeState, root: &std::path::
     let index = vault_layout::path(&app_root, vault_layout::ArtifactId::AgentHistorySearch);
     std::fs::create_dir_all(&index).unwrap();
     std::fs::write(index.join("segment"), [0; 4096]).unwrap();
-    #[cfg(unix)]
-    {
-        let elsewhere = root.join("elsewhere");
-        std::fs::create_dir_all(&elsewhere).unwrap();
-        std::fs::write(elsewhere.join("large"), vec![0; 1 << 20]).unwrap();
-        std::os::unix::fs::symlink(&elsewhere, index.join("linked")).unwrap();
-    }
-    let cards =
+        let cards =
         dispatch_command(state, "list_data_kinds", wire()["followup"]["sized"]["request"].clone())
             .await
             .unwrap();
@@ -648,22 +641,7 @@ fn conversation_repair_screen_wire_contract() {
         .await
         .unwrap();
         state.session.close_vault().unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let evidence = root.path().join("archive/agent-history.db");
-            let original = std::fs::metadata(&evidence).unwrap().permissions();
-            std::fs::set_permissions(&evidence, std::fs::Permissions::from_mode(0o000)).unwrap();
-            if std::fs::File::open(&evidence).is_err() {
-                let denied = invoke!("preview_agent_history_repair", empty.clone(), false);
-                assert_eq!(denied["code"], "conversation-access-unavailable");
-                assert_eq!(denied["actionHint"], "retry_agent_store");
-                assert_eq!(denied["affectedFile"], json!({"path": evidence, "role":"evidence"}));
-                state.session.close_vault().unwrap();
-            }
-            std::fs::set_permissions(evidence, original).unwrap();
-        }
-        std::fs::write(root.path().join("archive/agent-history.db"), b"bad").unwrap();
+                std::fs::write(root.path().join("archive/agent-history.db"), b"bad").unwrap();
         let kinds = invoke!("list_data_kinds", empty.clone(), true);
         assert_eq!(kinds["kinds"][1]["availability"], "unavailable");
         invoke!("retry_agent_store", empty.clone(), true);
@@ -688,31 +666,7 @@ fn conversation_repair_screen_wire_contract() {
             let row = listing.as_array().unwrap().iter().find(|row| row["path"] == path).unwrap();
             assert_eq!(row["conversationRepairSource"], eligibility);
         }
-        #[cfg(unix)]
-        for (relative, role) in [
-            ("archive/agent-history.db-wal", "evidence"),
-            ("derived/agent-history-read-model.db-wal", "readModel"),
-        ] {
-            // A symlink cannot be preserved as an opaque companion.
-            let member = root.path().join(relative);
-            let parked = root.path().join("parked-wal");
-            if member.exists() {
-                std::fs::rename(&member, &parked).unwrap();
-            }
-            std::os::unix::fs::symlink(&legacy, &member).unwrap();
-            let error = invoke!(
-                "create_archive_safety_copy",
-                json!({"request":{"previewToken":plan["previewToken"]}}),
-                false
-            );
-            std::fs::remove_file(&member).unwrap();
-            if parked.exists() {
-                std::fs::rename(parked, &member).unwrap();
-            }
-            assert_eq!(error["code"], "conversation-preservation-failed");
-            assert_eq!(error["affectedFile"], json!({"role":role,"path":member}));
-        }
-        let browsing = state
+                let browsing = state
             .session
             .current_vault()
             .unwrap()

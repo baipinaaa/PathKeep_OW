@@ -257,16 +257,3 @@ fn only_listed_copies_are_deleted_by_path() {
 
 // A symlink in the snapshots folder (a user moved something elsewhere and linked it) goes as a
 // link: what it points to, outside the data folder, is not touched.
-#[cfg(unix)]
-#[test]
-fn a_symlink_among_the_snapshots_is_removed_without_what_it_points_to() {
-    let (_root, vault, _copies, _checkpoint) = archive_with_copies();
-    let elsewhere = tempfile::tempdir().unwrap();
-    std::fs::write(elsewhere.path().join("keep.bin"), b"the user's").unwrap();
-    let link = vault.paths().raw_snapshots_dir.join("chrome-Default/linked");
-    std::os::unix::fs::symlink(elsewhere.path(), &link).unwrap();
-
-    run(&vault, &request(&["snapshots"], &[])).unwrap();
-    assert!(std::fs::symlink_metadata(&link).is_err(), "the link is gone");
-    assert_eq!(std::fs::read(elsewhere.path().join("keep.bin")).unwrap(), b"the user's");
-}

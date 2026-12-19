@@ -1,20 +1,6 @@
 //! Takeout file discovery, shape errors and unreadable records through preview and import.
 use super::*;
 
-#[cfg(unix)]
-#[test]
-fn takeout_accounting_names_a_denied_subtree() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = tempdir().unwrap();
-    let denied = dir.path().join("denied");
-    fs::create_dir(&denied).unwrap();
-    fs::set_permissions(&denied, fs::Permissions::from_mode(0o000)).unwrap();
-    let result = inspect::gather_takeout_files(dir.path());
-    fs::set_permissions(&denied, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(
-        format!("{:#}", result.expect_err("incomplete walk")).contains(denied.to_str().unwrap())
-    );
-}
 
 #[test]
 fn takeout_accounting_accepts_empty_arrays_and_reports_malformed_documents() {

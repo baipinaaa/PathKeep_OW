@@ -99,10 +99,9 @@ fn run_app() -> Result<()> {
         if background {
             window.create = false;
         }
-        // Off macOS the app draws its own window buttons (`desktop_integration/window.rs`), so the
-        // window is created without the system's title bar. Turned off after creation instead,
-        // KWin on Wayland kept drawing its own title bar above the app's buttons.
-        if cfg!(not(target_os = "macos")) && window.label == desktop_integration::MAIN_WINDOW {
+        // The app draws its own window buttons (`desktop_integration/window.rs`), so the
+        // window is created without the system's title bar.
+        if window.label == desktop_integration::MAIN_WINDOW {
             window.decorations = false;
         }
         #[cfg(debug_assertions)]
@@ -153,15 +152,6 @@ fn run_app() -> Result<()> {
         builder
     };
     let builder = builder.plugin(tauri_plugin_dialog::init());
-    // ⌘Q asks before quitting while work runs; AppKit's own Quit cannot. `desktop_integration`
-    // installs the menus at setup, in the app's language (`app_menu.rs`).
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .activate_ignoring_other_apps(!hide_e2e_window)
-        .enable_macos_default_menu(false)
-        .on_menu_event(desktop_integration::on_app_menu_event);
-    // macOS writes its own login LaunchAgent; see `vault_platform::login_item`.
-    #[cfg(not(target_os = "macos"))]
     let builder = builder.plugin(
         tauri_plugin_autostart::Builder::new()
             .app_name(vault_build::CURRENT.identity().autostart_name)
@@ -534,18 +524,9 @@ fn run_app() -> Result<()> {
             }
         })
         .build(context)?;
-    #[cfg(target_os = "macos")]
-    let app = {
-        let mut app = app;
-        if hide_e2e_window {
-            // Tao applies the activation policy when its event loop starts, before Tauri setup.
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-        }
-        app
-    };
     app.run(|app, event| match event {
-        // Every `AppHandle::exit` (the menu bar icon's and ⌘Q's Quit) and the last window
-        // closing: running work gets its question first. An update's restart is not held.
+        // Every `AppHandle::exit` (the menu bar icon's Quit and the last window
+        // closing): running work gets its question first. An update's restart is not held.
         tauri::RunEvent::ExitRequested { code, api, .. }
             if code != Some(tauri::RESTART_EXIT_CODE) && desktop_integration::hold_quit(app) =>
         {
@@ -557,9 +538,6 @@ fn run_app() -> Result<()> {
         {
             api.prevent_exit();
         }
-        // Clicking the Dock icon brings back a window hidden to the menu bar.
-        #[cfg(target_os = "macos")]
-        tauri::RunEvent::Reopen { .. } => desktop_integration::show_main_window(app),
         _ => {}
     });
     Ok(())

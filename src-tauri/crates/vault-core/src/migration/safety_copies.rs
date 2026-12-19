@@ -312,24 +312,3 @@ fn exists(path: &Path) -> io::Result<bool> {
         Err(error) => Err(error),
     }
 }
-
-#[cfg(all(test, unix))]
-mod tests {
-    use std::{fs, os::unix::fs::PermissionsExt};
-
-    // A folder that cannot be looked at is not one without a copy in it (see
-    // `holds_old_format_copy`).
-    #[test]
-    fn a_folder_that_cannot_be_looked_at_is_not_taken_for_one_without_a_copy() {
-        let raw = tempfile::tempdir().unwrap();
-        let bucket = raw.path().join("periodic");
-        fs::create_dir(&bucket).unwrap();
-        fs::write(bucket.join("old.sqlite"), b"SQLite format 3\0").unwrap();
-        let mode = fs::metadata(raw.path()).unwrap().permissions().mode();
-        // Readable, so its entries are listed, but not searchable, so none of them can be looked at.
-        fs::set_permissions(raw.path(), fs::Permissions::from_mode(0o600)).unwrap();
-        let homes = super::homes(raw.path());
-        fs::set_permissions(raw.path(), fs::Permissions::from_mode(mode)).unwrap();
-        assert!(homes.is_err(), "{homes:?}");
-    }
-}

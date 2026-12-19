@@ -11,7 +11,7 @@ pub const LOG_CAP_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Keeps `path` under [`LOG_CAP_BYTES`]: past it, the file is copied to `<name>.1` (replacing the
 /// copy before) and emptied. Copied and emptied, not renamed, because a process that holds it
-/// open (launchd, for a scheduled run) goes on appending to the same file.
+/// open goes on appending to the same file.
 pub fn cap_log(path: &Path) -> io::Result<()> {
     cap_log_at(path, LOG_CAP_BYTES)
 }

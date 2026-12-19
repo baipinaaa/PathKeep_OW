@@ -157,11 +157,6 @@ pub(super) fn open_using(
     }
     Ok((vault, key))
 }
-#[cfg(unix)]
-fn sync_parent(path: &Path) -> std::io::Result<()> {
-    std::fs::File::open(path.parent().unwrap())?.sync_all()
-}
-#[cfg(not(unix))]
 fn sync_parent(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }

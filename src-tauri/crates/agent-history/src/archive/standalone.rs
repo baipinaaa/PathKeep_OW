@@ -257,11 +257,6 @@ fn install_new_envelope(root: &Path, envelope: &Envelope) -> Result<()> {
     let path = root.join(ENVELOPE_NAME);
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
     let mut output = options.open(&path)?;
     output.write_all(&envelope.to_bytes())?;
     output.sync_all()?;
@@ -278,7 +273,6 @@ fn write_marker(root: &Path, bytes: &[u8]) -> Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
-    private_file(&temporary)?;
     durability::sync_file(&temporary)?;
     vault_fs::rename(&temporary, &path)?;
     durability::sync_directory(root)?;
@@ -297,30 +291,6 @@ pub(super) fn reject_symlink(path: &Path) -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
     }
-}
-
-#[cfg(unix)]
-fn private_directory(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn private_directory(_path: &Path) -> Result<()> {
-    Ok(())
-}
-
-#[cfg(unix)]
-fn private_file(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn private_file(_path: &Path) -> Result<()> {
-    Ok(())
 }
 
 fn temporary_key() -> Result<DataKey> {

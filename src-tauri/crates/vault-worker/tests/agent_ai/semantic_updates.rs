@@ -361,34 +361,6 @@ fn a_damaged_manifest_is_built_again_and_an_unreadable_one_is_kept() {
     let kept = pieces(&u.index);
 
     // Permissions decide nothing for a process that may read every file.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = |m| std::fs::set_permissions(&current, std::fs::Permissions::from_mode(m));
-        mode(0o000).unwrap();
-        if std::fs::read(&current).is_err() {
-            assert!(status(&f).is_err(), "a manifest that cannot be read is not missing");
-            let (tx, rx) = mpsc::channel();
-            let job = semantic::control(
-                &f.session,
-                from_value(json!({"action":"build"})).unwrap(),
-                Arc::new(move |_, row| drop(tx.send(row))),
-            )
-            .unwrap();
-            let end = loop {
-                let row = rx.recv_timeout(Duration::from_secs(60)).unwrap();
-                if row["jobId"] == job["jobId"] && row["state"] != "running" {
-                    break row;
-                }
-            };
-            assert_eq!(end["state"], "failed", "{end}");
-            mode(0o600).unwrap();
-            assert_eq!(pieces(&u.index), kept, "the index was rewritten");
-            assert_eq!(status(&f).unwrap()["serving"]["generation"], serving);
-        } else {
-            mode(0o600).unwrap();
-        }
-    }
 
     std::fs::write(&current, b"not a manifest").unwrap();
     let s = status(&f).unwrap();

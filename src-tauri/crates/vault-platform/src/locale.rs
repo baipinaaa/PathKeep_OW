@@ -1,30 +1,16 @@
-//! The user's preferred UI languages, as the OS reports them.
+//! The user's preferred UI languages, as Windows reports them.
 //!
-//! The webview resolves "System" language from `navigator.languages`. Native
-//! surfaces drawn by Rust (the menu bar menu) need the same answer without a
-//! webview, so this reads the OS setting directly.
-//!
-//! ## Responsibilities
-//! - Return BCP 47-ish language tags, most preferred first.
-//! - Say whether the OS shows times on a 12- or a 24-hour clock, which the webview's `Intl`
-//!   cannot tell: it follows the language, not the user's clock setting.
-//!
-//! ## Not responsible for
-//! - Choosing among PathKeep's supported languages (the caller does that).
+//! Native surfaces drawn by Rust need the same answer as the webview without
+//! reading `navigator.languages`.
 
-/// Returns the OS's preferred UI language tags, most preferred first.
+/// Returns the user's preferred UI language tag, most preferred first.
 ///
-/// May be empty when the OS gives no answer; callers fall back to English.
+/// May be empty when the Windows LANGID is not one PathKeep maps; callers
+/// fall back to English.
 pub fn preferred_ui_languages() -> Vec<String> {
     platform_languages()
 }
 
-#[cfg(target_os = "macos")]
-fn platform_languages() -> Vec<String> {
-    objc2_foundation::NSLocale::preferredLanguages().iter().map(|tag| tag.to_string()).collect()
-}
-
-#[cfg(target_os = "windows")]
 fn platform_languages() -> Vec<String> {
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -36,7 +22,6 @@ fn platform_languages() -> Vec<String> {
 }
 
 /// Maps the Windows LANGIDs PathKeep cares about to a language tag.
-#[cfg(target_os = "windows")]
 fn windows_langid_tag(langid: u16) -> Option<&'static str> {
     const LANG_CHINESE: u16 = 0x04;
     const LANG_ENGLISH: u16 = 0x09;
@@ -53,29 +38,8 @@ fn windows_langid_tag(langid: u16) -> Option<&'static str> {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn platform_languages() -> Vec<String> {
-    let mut tags = Vec::new();
-    // LANGUAGE is a colon-separated priority list; the others hold one locale.
-    if let Ok(list) = std::env::var("LANGUAGE") {
-        tags.extend(list.split(':').filter(|tag| !tag.is_empty()).map(str::to_string));
-    }
-    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(value) = std::env::var(name)
-            && !value.is_empty()
-        {
-            tags.push(value);
-        }
-    }
-    // "zh_TW.UTF-8" → "zh-TW"
-    tags.into_iter()
-        .map(|tag| tag.split('.').next().unwrap_or_default().replace('_', "-"))
-        .filter(|tag| !tag.is_empty() && tag != "C" && tag != "POSIX")
-        .collect()
-}
-
-/// Whether the OS shows times on a 12-hour clock (`Some(true)`) or a 24-hour one
-/// (`Some(false)`); `None` when it does not say, and the language's own default applies.
+/// Whether Windows shows times on a 12-hour clock (`Some(true)`) or a 24-hour
+/// one (`Some(false)`); `None` when it does not say.
 pub fn uses_12_hour_clock() -> Option<bool> {
     platform_hour_pattern().map(|pattern| hour_pattern_is_12_hour(&pattern))
 }
@@ -85,21 +49,7 @@ pub fn system_hour_cycle() -> Option<&'static str> {
     uses_12_hour_clock().map(|twelve| if twelve { "h12" } else { "h23" })
 }
 
-/// macOS: the hour field the current locale prefers, with the "24-hour time" switch folded in.
-#[cfg(target_os = "macos")]
-fn platform_hour_pattern() -> Option<String> {
-    use objc2_foundation::{NSDateFormatter, NSLocale, NSString};
-    let locale = NSLocale::currentLocale();
-    NSDateFormatter::dateFormatFromTemplate_options_locale(
-        &NSString::from_str("j"),
-        0,
-        Some(&*locale),
-    )
-    .map(|pattern| pattern.to_string())
-}
-
 /// Windows: the user's short time format (Settings → Time & language → Region).
-#[cfg(target_os = "windows")]
 fn platform_hour_pattern() -> Option<String> {
     const LOCALE_SSHORTTIME: u32 = 0x79;
     #[link(name = "kernel32")]
@@ -120,13 +70,7 @@ fn platform_hour_pattern() -> Option<String> {
     (written > 1).then(|| String::from_utf16_lossy(&buffer[..written as usize - 1]))
 }
 
-/// Linux has no clock setting a desktop app can read.
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn platform_hour_pattern() -> Option<String> {
-    None
-}
-
-/// An LDML or Windows time pattern uses `h` / `K` for a 12-hour clock and `H` / `k` for a
+/// A Windows time pattern uses `h` / `K` for a 12-hour clock and `H` / `k` for a
 /// 24-hour one; text in single quotes is literal.
 fn hour_pattern_is_12_hour(pattern: &str) -> bool {
     let mut quoted = false;

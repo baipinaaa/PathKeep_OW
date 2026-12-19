@@ -1,4 +1,4 @@
-//! Responsibilities: exercise development keyring, login and scheduler paths in real file seams.
+//! Responsibilities: exercise development keyring and scheduler paths in real file seams.
 //! Not responsible for: touching the installed app or proving native OS registration on CI hosts.
 use std::{ffi::OsString, fs, sync::Mutex};
 static ENV: Mutex<()> = Mutex::new(());
@@ -35,9 +35,9 @@ impl Sandbox {
     fn paths(&self) -> vault_core::ProjectPaths {
         vault_core::project_paths_with_root(&self.root.path().join("data"))
     }
-    fn plan(&self, platform: &str) -> vault_core::SchedulePlan {
+    fn plan(&self) -> vault_core::SchedulePlan {
         vault_platform::preview_schedule(
-            Some(platform),
+            Some("windows"),
             &self.root.path().join("pathkeep-worker"),
             &self.paths(),
             &vault_platform::ScheduleParameters { due_after_hours: 24., check_interval_hours: 6. },
@@ -78,84 +78,51 @@ fn development_key_operations_do_not_read_or_clear_the_production_service() {
 }
 
 #[test]
-fn login_item_changes_leave_the_production_registration_untouched() {
+fn schedule_plans_and_removal_cannot_reuse_a_production_label() {
     let _lock = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let s = Sandbox::new();
-    let folder = s.root.path().join("os/login-items");
-    fs::create_dir_all(&folder).unwrap();
-    let prod = folder.join("com.yi-ting.pathkeep.login.plist");
-    fs::write(&prod, "production login").unwrap();
-    let store = vault_platform::login_item_store().unwrap().unwrap();
-    assert_eq!(store.plist_path(), folder.join("com.yi-ting.pathkeep.dev.login.plist"));
-    assert!(!store.is_enabled());
-    store.enable(&s.root.path().join("development-app")).unwrap();
-    store.refresh(&s.root.path().join("moved-development-app")).unwrap();
-    store.disable().unwrap();
-    assert_eq!(fs::read_to_string(prod).unwrap(), "production login");
-}
-
-#[test]
-fn schedule_plans_and_removal_cannot_reuse_a_production_label_or_plist() {
-    let _lock = ENV.lock().unwrap_or_else(|e| e.into_inner());
-    let s = Sandbox::new();
-    for platform in ["macos", "windows", "linux"] {
-        let plan = s.plan(platform);
-        assert_eq!(plan.label, "com.yi-ting.pathkeep.dev.backup");
-        assert!(
-            plan.generated_files
-                .iter()
-                .all(|f| f.relative_path.contains("com.yi-ting.pathkeep.dev.backup"))
-        );
-        if platform == "linux" {
-            continue;
-        }
-        let mut old = plan.clone();
-        old.label = "com.yi-ting.pathkeep.backup".into();
-        assert!(
-            vault_platform::apply_schedule(&old, &s.paths())
-                .unwrap_err()
-                .to_string()
-                .contains("schedule-identity-mismatch")
-        );
-        assert!(
-            vault_platform::remove_schedule(&old, &s.paths())
-                .unwrap_err()
-                .to_string()
-                .contains("schedule-identity-mismatch")
-        );
-        if platform == "macos" {
-            assert!(vault_platform::repair_schedule(&old, &s.paths()).is_err());
-            let mut disguised = plan.clone();
-            disguised.generated_files[0].relative_path =
-                "launchd/com.yi-ting.pathkeep.backup.plist".into();
-            assert!(vault_platform::apply_schedule(&disguised, &s.paths()).is_err());
-            let mut payload = plan.clone();
-            payload.generated_files[0].contents = payload.generated_files[0].contents.replace(
-                "<string>com.yi-ting.pathkeep.dev.backup</string>",
-                "<string>com.yi-ting.pathkeep.backup</string>",
-            );
-            assert!(vault_platform::apply_schedule(&payload, &s.paths()).is_err());
-        }
-    }
+    let plan = s.plan();
+    assert_eq!(plan.platform, "windows");
+    assert_eq!(plan.label, "com.yi-ting.pathkeep.dev.backup");
+    assert!(
+        plan.generated_files
+            .iter()
+            .all(|f| f.relative_path.contains("com.yi-ting.pathkeep.dev.backup"))
+    );
+    let mut old = plan.clone();
+    old.label = "com.yi-ting.pathkeep.backup".into();
+    assert!(
+        vault_platform::apply_schedule(&old, &s.paths())
+            .unwrap_err()
+            .to_string()
+            .contains("schedule-identity-mismatch")
+    );
+    assert!(
+        vault_platform::remove_schedule(&old, &s.paths())
+            .unwrap_err()
+            .to_string()
+            .contains("schedule-identity-mismatch")
+    );
+    assert!(vault_platform::repair_schedule(&old, &s.paths()).is_err());
 }
 
 #[test]
 fn development_status_and_repair_ignore_production_legacy_schedules() {
     let _lock = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let s = Sandbox::new();
-    let folder = s.root.path().join("os/LaunchAgents");
+    let folder = s.root.path().join("os/TaskScheduler");
     fs::create_dir_all(&folder).unwrap();
-    let legacy = folder.join("dev.codex.pathkeep.backup.plist");
-    fs::write(&legacy, "production legacy schedule").unwrap();
-    let plan = s.plan("macos");
+    let legacy = folder.join("com.yi-ting.pathkeep.backup.xml");
+    fs::write(&legacy, "<Task />").unwrap();
+    let plan = s.plan();
     let status = vault_platform::schedule_status(
-        Some("macos"),
+        Some("windows"),
         &s.root.path().join("pathkeep-worker"),
         &s.paths(),
         &vault_platform::ScheduleParameters { due_after_hours: 24., check_interval_hours: 6. },
     )
     .unwrap();
-    assert!(!status.detected_files.iter().any(|p| p.contains("dev.codex.pathkeep.backup")));
+    assert!(!status.detected_files.iter().any(|p| p.contains("com.yi-ting.pathkeep.backup")));
     vault_platform::repair_schedule(&plan, &s.paths()).unwrap();
-    assert_eq!(fs::read_to_string(legacy).unwrap(), "production legacy schedule");
+    assert_eq!(fs::read_to_string(legacy).unwrap(), "<Task />");
 }

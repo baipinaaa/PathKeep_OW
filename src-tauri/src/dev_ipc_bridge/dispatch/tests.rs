@@ -457,11 +457,6 @@ fn saving_semantic_off_through_the_bridge_cancels_the_model_download_without_a_c
     check_off_save(SaveFault::None);
 }
 
-#[cfg(unix)]
-#[test]
-fn model_download_save_returns_the_applied_snapshot_and_directory_warning() {
-    check_off_save(SaveFault::ParentSync);
-}
 
 #[cfg(debug_assertions)]
 #[test]
@@ -481,103 +476,6 @@ fn model_download_off_save_warns_through_the_debug_fault_file() {
 
 enum SaveFault {
     None,
-    #[cfg(unix)]
-    ParentSync,
-    #[cfg(debug_assertions)]
-    FaultFile,
-}
-
-fn check_off_save(fault: SaveFault) {
-    let _guard = lock_env();
-    let root = tempdir().unwrap();
-    unsafe {
-        std::env::set_var(PROJECT_ROOT_OVERRIDE_ENV, root.path());
-        std::env::set_var(TEST_KEYRING_OVERRIDE_ENV, root.path().join("keyring"));
-        std::env::set_var(CHROME_USER_DATA_OVERRIDE_ENV, root.path().join("chrome"));
-        std::env::set_var(vault_platform::SANDBOX_DIR_ENV, root.path().join("platform"));
-    }
-    let paths = vault_core::project_paths_with_root(root.path());
-    let session = SessionState::default();
-    let mut config = test_config();
-    config.ai.enabled = true;
-    config.ai.semantic_index_enabled = true;
-    crate::worker_bridge::initialize_archive_with_progress_impl(
-        config.clone(),
-        None,
-        &session,
-        |_| {},
-    )
-    .unwrap();
-    let state = DevIpcBridgeState::without_app(session, DEFAULT_DEV_IPC_BRIDGE_PORT);
-    let repo = vault_core::model_dir_for_repo(&paths, vault_core::DEFAULT_STATIC_MODEL_REPO);
-    std::fs::create_dir_all(&repo).unwrap();
-    // If the save fails to cancel, stop the test installer locally before network access.
-    std::fs::create_dir(repo.join("current")).unwrap();
-
-    ready_block_on(async {
-        let mut sse = model_download_events(&state).await;
-        let parked = vault_core::archive::ArchiveOpGate::acquire(&paths);
-        let start =
-            dispatch_command(&state, "download_static_embedding_model", json!({})).await.unwrap();
-        let id = start["transferId"].as_str().unwrap();
-        let base = config.clone();
-        config.ai.semantic_index_enabled = false;
-        let marker: Option<std::path::PathBuf> = match fault {
-            SaveFault::None => None,
-            #[cfg(unix)]
-            SaveFault::ParentSync => {
-                vault_core::durable_io::fail_next_atomic_parent_sync();
-                None
-            }
-            #[cfg(debug_assertions)]
-            SaveFault::FaultFile => {
-                let dir = std::env::var_os("PATHKEEP_TEST_FAULTS_DIR").unwrap();
-                let path = std::path::PathBuf::from(dir).join("config-save-parent-sync");
-                std::fs::write(&path, []).unwrap();
-                Some(path)
-            }
-        };
-        let saved =
-            dispatch_command(&state, "save_config", json!({"config":config,"baseConfig":base}))
-                .await
-                .unwrap();
-        assert_eq!(saved["config"]["ai"]["semanticIndexEnabled"], false);
-        assert_eq!(
-            saved
-                .get("configDurabilityWarning")
-                .and_then(Value::as_str)
-                .is_some_and(|warning| warning.contains("syncing")),
-            !matches!(fault, SaveFault::None)
-        );
-        if let Some(marker) = marker {
-            std::fs::remove_file(marker).unwrap();
-            let again =
-                dispatch_command(&state, "save_config", json!({"config":config})).await.unwrap();
-            assert!(again.get("configDurabilityWarning").is_none());
-        }
-        assert!(
-            dispatch_command(&state, "download_static_embedding_model", json!({})).await.is_err()
-        );
-        drop(parked);
-        assert_eq!(
-            next_model_download_terminal(&mut sse, id).await,
-            json!({"kind":"cancelled","seq":start["seq"],"transferId":id})
-        );
-    });
-    let jobs: i64 = state
-        .session
-        .current_vault()
-        .unwrap()
-        .store()
-        .read(vault_store::Db::Intelligence, |s| {
-            s.query_one("SELECT count(*) FROM ai_jobs WHERE job_type='index-build'", (), |row| {
-                Ok(row.get(0)?)
-            })
-        })
-        .unwrap();
-    assert_eq!(jobs, 0, "the cancelled setup did not enqueue an index build");
-    state.session.close_vault().unwrap();
-}
 
 async fn model_download_events(state: &DevIpcBridgeState) -> axum::body::BodyDataStream {
     use axum::{extract::State, response::IntoResponse};

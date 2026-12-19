@@ -11,7 +11,6 @@ pub(super) fn confirmed_deletion(
     matches!(error.raw_os_error(), Some(5 | 32 | 33 | 303)) && query().unwrap_or(false)
 }
 
-#[cfg(windows)]
 pub(super) fn delete_pending(file: &std::fs::File) -> io::Result<bool> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -48,7 +47,6 @@ mod tests {
         )));
     }
 
-    #[cfg(windows)]
     #[test]
     fn same_name_error_before_and_after_marking_the_held_file_for_deletion() {
         use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};

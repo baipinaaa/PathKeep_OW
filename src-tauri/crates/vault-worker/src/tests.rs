@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use tempfile::tempdir;
 use vault_core::{
     AiIndexRequest, AiProviderConfig, AiProviderPurpose, AiRequestFormat, AppConfig, ArchiveMode,
-    BrowserHistoryImportRequest, SetAppLockPasscodeRequest, UnlockAppSessionRequest, project_paths,
+    BrowserHistoryImportRequest, SetAppLockPasscodeRequest, project_paths,
     utils::iso_to_chrome_time_micros,
 };
 use vault_platform::{keyring_set_provider_api_key, provider_api_key_saved};
@@ -451,11 +451,6 @@ fn mcp_surface_respects_native_visibility_and_locked_app_sessions() {
         save_user_config(&locked_config, None).is_err(),
         "saving settings must be refused while locked"
     );
-    let biometric_unlock =
-        unlock_app_ui_session(&UnlockAppSessionRequest { passcode: None, use_biometric: true })
-            .expect_err("unsupported biometric unlock should fail");
-    assert!(biometric_unlock.to_string().contains("Biometric"));
-
     let search_error = mcp_search_result(
         &vault,
         None,

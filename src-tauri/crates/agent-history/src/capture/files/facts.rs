@@ -29,32 +29,6 @@ impl Facts {
         started.as_nanos() as i128 - changed >= 2_000_000_000
     }
 
-    #[cfg(unix)]
-    fn from_metadata(meta: fs::Metadata) -> io::Result<Self> {
-        Self::from_pinned(&cap_primitives::fs::Metadata::from_just_metadata(meta))
-    }
-
-    #[cfg(unix)]
-    pub(crate) fn from_pinned(meta: &cap_primitives::fs::Metadata) -> io::Result<Self> {
-        use cap_primitives::fs::MetadataExt;
-        if !meta.is_file() {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        Ok(Self {
-            device: meta.dev(),
-            file: meta.ino(),
-            size: meta.len(),
-            modified: (meta.mtime(), meta.mtime_nsec()),
-            changed: (meta.ctime(), meta.ctime_nsec()),
-        })
-    }
-
-    #[cfg(unix)]
-    fn opened(file: &File) -> io::Result<Self> {
-        Self::from_metadata(file.metadata()?)
-    }
-
-    #[cfg(windows)]
     fn opened(file: &File) -> io::Result<Self> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Storage::FileSystem::{
@@ -94,11 +68,6 @@ impl Facts {
     }
 
     pub(crate) fn at(path: &Path) -> io::Result<Self> {
-        #[cfg(unix)]
-        {
-            Self::from_metadata(fs::symlink_metadata(path)?)
-        }
-        #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
             use windows_sys::Win32::Storage::FileSystem::{

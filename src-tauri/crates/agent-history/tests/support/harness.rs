@@ -268,13 +268,3 @@ pub fn same_place(actual: &Value, expected: &Path) -> bool {
 }
 
 /// A `git` first on `PATH` that leaves a file behind if anything runs it.
-#[cfg(unix)]
-pub fn fake_git(case: &Case) -> (String, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
-    let bin = case.root.join("fake-bin");
-    let sentinel = case.root.join("git-was-run");
-    let script = bin.join("git");
-    super::write(&script, format!("#!/bin/sh\necho ran > '{}'\n", sentinel.display()).as_bytes());
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    (format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()), sentinel)
-}

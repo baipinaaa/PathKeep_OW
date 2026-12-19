@@ -73,7 +73,7 @@ fn a_replacement_at_the_same_path_is_saved() {
     assert_eq!(fixture.backup().0, 1);
 }
 
-#[cfg(windows)]
+
 #[test]
 fn a_writer_can_open_and_write_while_capture_inspects_the_file() {
     use std::{cell::Cell, io::Write};
@@ -95,7 +95,7 @@ fn a_writer_can_open_and_write_while_capture_inspects_the_file() {
     assert_eq!(fs::read(file).unwrap()[0], b'b');
 }
 
-#[cfg(windows)]
+
 #[test]
 fn the_backup_after_writer_close_saves_a_same_size_rewrite() {
     use agent_history::capture::BackupOptions;
@@ -157,27 +157,4 @@ fn only_the_revision_that_supplied_the_facts_can_use_them() {
     let (captured, read) = fixture.backup();
     assert_eq!(captured, 1);
     assert!(read >= fs::metadata(file).unwrap().len());
-}
-
-#[cfg(unix)]
-#[test]
-fn a_rewrite_between_the_first_and_last_bytes_of_inspection_cannot_establish_facts() {
-    use std::cell::Cell;
-    use std::io::{Seek, Write};
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("stream");
-    fs::write(&path, vec![b'a'; 128 * 1024]).unwrap();
-    age();
-    let calls = Cell::new(0);
-    let result = agent_history::capture::files::inspect(&path, dir.path(), &|| {
-        calls.set(calls.get() + 1);
-        // Cancellation is polled before opening and before each 64 KiB read.
-        if calls.get() == 3 {
-            let mut f = fs::OpenOptions::new().write(true).open(&path).unwrap();
-            f.seek(std::io::SeekFrom::Start(0)).unwrap();
-            f.write_all(b"b").unwrap();
-        }
-        false
-    });
-    assert!(matches!(result, Err(agent_history::Error::SourceChanged(_))));
 }

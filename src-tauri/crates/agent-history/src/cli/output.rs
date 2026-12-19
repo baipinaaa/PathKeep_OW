@@ -111,23 +111,10 @@ fn reject_missing_name_aliases(
 }
 
 fn same_directory(left: &Path, right: &Path) -> io::Result<bool> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let left = fs::metadata(left)?;
-        match fs::metadata(right) {
-            Ok(right) => Ok(left.dev() == right.dev() && left.ino() == right.ino()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(error),
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        match fs::canonicalize(right) {
-            Ok(right) => Ok(fs::canonicalize(left)? == right),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(error),
-        }
+    match fs::canonicalize(right) {
+        Ok(right) => Ok(fs::canonicalize(left)? == right),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
@@ -184,39 +171,10 @@ fn canonical_location(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// Match the archive durability policy without depending on the application core.
-#[cfg(target_os = "macos")]
-fn full_sync(file: &File) -> io::Result<()> {
-    use std::os::fd::AsRawFd;
-    // SAFETY: this call borrows a live file descriptor and does not retain it.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) } == 0 {
-        return Ok(());
-    }
-    let error = io::Error::last_os_error();
-    let code = error.raw_os_error().unwrap_or(libc::EIO);
-    if code == libc::ENOTSUP
-        || code == libc::EOPNOTSUPP
-        || code == libc::EINVAL
-        || code == libc::ENOSYS
-    {
-        // Removable/network filesystems may offer only a best-effort barrier.
-        file.sync_all()
-    } else {
-        Err(error)
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
 fn full_sync(file: &File) -> io::Result<()> {
     file.sync_all()
 }
 
-#[cfg(unix)]
-fn sync_directory(path: &Path) -> io::Result<()> {
-    full_sync(&File::open(path)?)
-}
-
-#[cfg(not(unix))]
 fn sync_directory(_path: &Path) -> io::Result<()> {
     // Rust has no portable directory-flush API on Windows. File contents are
     // flushed before the OS publishes the destination without replacement.

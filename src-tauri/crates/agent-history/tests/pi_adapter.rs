@@ -268,28 +268,3 @@ fn repeated_reference_at_the_budget_boundary_does_not_reduce_coverage() {
     assert!(report.complete);
     assert_eq!(report.references.len(), 4096);
 }
-
-#[cfg(unix)]
-#[test]
-fn discovery_rejects_a_symlink_in_the_standard_root_chain() {
-    let source = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
-    std::fs::create_dir(outside.path().join("sessions")).unwrap();
-    std::fs::write(outside.path().join("sessions/secret.jsonl"), format!("{}\n", header(3)))
-        .unwrap();
-    std::os::unix::fs::symlink(outside.path(), source.path().join("agent")).unwrap();
-    let mut artifacts = Vec::new();
-    let mut issues = Vec::new();
-    PiAdapter
-        .discover(
-            &SourceRoot { harness: Harness::Pi, root: source.path().to_path_buf() },
-            &mut |a| {
-                artifacts.push(a);
-                Ok(())
-            },
-            &mut issues,
-        )
-        .unwrap();
-    assert!(artifacts.is_empty());
-    assert!(issues.iter().any(|d| d.code == "symlink_skipped"));
-}

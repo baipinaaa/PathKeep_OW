@@ -11,17 +11,6 @@ const CONVERSATIONS: [Db; 2] = [Db::AgentHistoryEvidence, Db::AgentHistoryReadMo
 mod files;
 use files::{DAMAGE, Damage, spoil};
 
-#[cfg(unix)]
-fn unreadable_digest(path: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
-    let original = path.metadata().unwrap().permissions();
-    assert_eq!(original.mode() & 0o777, 0);
-    // Only the fixture owner can do this. Restore the denial before the open or retry.
-    fs::set_permissions(path, fs::Permissions::from_mode(0o400)).unwrap();
-    let bytes = fs::read(path).unwrap();
-    fs::set_permissions(path, original).unwrap();
-    format!("unreadable {}", vault_core::utils::sha256_hex(&bytes))
-}
 
 fn hashes(root: &Path) -> BTreeMap<String, String> {
     expected_root::files_under(root)
@@ -30,11 +19,7 @@ fn hashes(root: &Path) -> BTreeMap<String, String> {
         .map(|path| {
             let digest = match fs::read(root.join(&path)) {
                 Ok(bytes) => vault_core::utils::sha256_hex(&bytes),
-                #[cfg(unix)]
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                    unreadable_digest(&root.join(&path))
-                }
-                Err(_) if read_unless_locked(root, &path).is_none() => "locked".into(),
+                                Err(_) if read_unless_locked(root, &path).is_none() => "locked".into(),
                 Err(e) => panic!("{path}: {e}"),
             };
             (path, digest)
@@ -448,25 +433,6 @@ fn retry_reopens_replaced_roles_before_reporting_availability() {
 }
 
 /// A retained worker is not proof that its pathname still belongs to a complete archive.
-#[cfg(unix)]
-#[test]
-fn whole_operations_recheck_required_files() {
-    let f = Fixture::new(false);
-    let vault = f.vault();
-    let path = f.root.join(vault_layout::database_path(Db::AgentHistoryReadModel));
-    let saved = f.sandbox.path().join("saved.db");
-    fs::rename(&path, &saved).unwrap();
-    let refused = vault.require_complete().unwrap_err();
-    assert!(
-        matches!(refused, vault_store::Error::RepairRequired(ref why) if why.role == Db::AgentHistoryReadModel)
-    );
-    let result = vault_worker::reconcile_archive_encryption(&vault);
-    fs::rename(saved, path).unwrap();
-    assert!(result.unwrap().conversations_unreadable);
-    assert_eq!(vault.conversation_availability().unwrap_err().role, Db::AgentHistoryReadModel);
-    vault.retry_conversations().unwrap();
-    assert!(!vault_worker::reconcile_archive_encryption(&vault).unwrap().conversations_unreadable);
-}
 
 #[test]
 fn a_missing_sibling_cannot_hide_an_alias_to_browsing() {
@@ -511,38 +477,6 @@ fn a_file_lost_after_preflight_is_never_created_by_the_writer() {
 
 /// A conversation writer also opens a connection to shared Scratch. A key failure
 /// on that connection belongs to Scratch, even though the writer starting it is private.
-#[cfg(unix)]
-#[test]
-fn conversation_start_refuses_a_replaced_shared_scratch() {
-    let f = Fixture::new(true);
-    let key = Vault::unlock_data_key(f.vault().paths(), PASSWORD).unwrap();
-    f.session.close_vault().unwrap();
-    let mut config = vault_store::Config::new(&f.root);
-    config.required_existing = Db::ALL.into_iter().filter(|db| *db != Db::Scratch).collect();
-    config.keys =
-        Db::ALL.map(|db| Some(*key.derive(vault_layout::database_spec(db).key).expose_bytes()));
-    config.migrations = vault_core::store_schema::migration_registry();
-    let scratch = config.paths.scratch.clone();
-    let replacement = f.sandbox.path().join("replacement.db");
-    fs::copy(&config.paths.archive, &replacement).unwrap();
-    // Replace the name after browsing authenticates. The open workers retain their
-    // original handles; the next ATTACH encounters a file under a different role key.
-    let mut browsing_started = false;
-    let result = vault_store::Store::open_grouped(config, || {
-        browsing_started = true;
-        fs::rename(replacement, scratch)?;
-        Ok(())
-    });
-    assert!(browsing_started);
-    match result {
-        Err(vault_store::Error::Open(reason)) => {
-            assert_eq!((reason.role, reason.stage), (Db::Scratch, vault_store::OpenStage::Open));
-            assert!(matches!(reason.cause, vault_store::Error::WrongKey { .. }), "{reason:?}");
-        }
-        Err(other) => panic!("expected a role-specific open error: {other:?}"),
-        Ok(store) => panic!("accepted replaced Scratch: {:?}", store.conversation_availability()),
-    }
-}
 
 #[test]
 fn safety_copy_carries_unavailable_conversation_bytes() {
@@ -716,25 +650,6 @@ fn recent_runs_quarantines_the_role_at_the_failing_read() {
     }
 }
 
-#[cfg(unix)]
-#[test]
-fn same_mode_path_replacement_is_not_a_snapshot_of_the_writer() {
-    let f = Fixture::new(false);
-    let vault = f.vault();
-    let main = f.root.join(vault_layout::database_path(Db::AgentHistoryEvidence));
-    let older = f.sandbox.path().join("older");
-    fs::copy(&main, &older).unwrap();
-    let held = f.sandbox.path().join("held");
-    fs::rename(&main, &held).unwrap();
-    fs::rename(older, &main).unwrap();
-    let output = f.sandbox.path().join("misleading");
-    let failed = vault_core::maintenance::snapshot(&vault, &output).unwrap_err();
-    assert!(
-        matches!(failed.downcast_ref::<vault_store::Error>(), Some(vault_store::Error::Open(f)) if matches!(f.cause,vault_store::Error::ReplacedFile(_)))
-    );
-    assert!(!output.join("snapshot.json").exists());
-    fs::rename(held, &main).unwrap();
-}
 
 #[test]
 fn callback_panic_on_sound_pages_does_not_offer_repair() {

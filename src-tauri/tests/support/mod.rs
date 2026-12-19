@@ -73,24 +73,7 @@ impl Fixture {
         command
     }
     pub fn database_denied_command(&self) -> Command {
-        #[cfg(target_os = "macos")]
-        {
-            let base = self.command();
-            let mut command = Command::new("/usr/bin/sandbox-exec");
-            let profile = format!(
-                "(version 1)(allow default)(deny file-read* file-write* (subpath \"{}/archive\") (subpath \"{}/derived\"))",
-                self.root.path().display(),
-                self.root.path().display()
-            );
-            command.args(["-p", &profile]).arg(base.get_program());
-            for (key, value) in base.get_envs() {
-                if let Some(value) = value {
-                    command.env(key, value);
-                }
-            }
-            command
-        }
-        #[cfg(not(target_os = "macos"))]
+
         {
             self.command()
         }

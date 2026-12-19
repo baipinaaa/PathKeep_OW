@@ -123,7 +123,7 @@ fn retry<T>(
 /// returns for a file another program has open. The first is also what a file nobody may change
 /// gives, which then fails after the wait.
 fn held_by_another_program(error: &io::Error) -> bool {
-    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33))
+    matches!(error.raw_os_error(), Some(5 | 32 | 33))
 }
 
 #[cfg(test)]
@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(calls, 1);
 
-        assert_eq!(held_by_another_program(&held()), cfg!(windows));
+        assert!(held_by_another_program(&held()));
     }
 
     /// A temporary file whose every try fails is deleted, and one that is put in place is the file
@@ -200,7 +200,6 @@ mod tests {
     /// Windows refuses to move, replace or delete a file another program has open without delete
     /// sharing, as an antivirus scan holds a file it reads right after it was written. Each call
     /// waits for the program to let go; one that never does makes it fail, not hang.
-    #[cfg(windows)]
     #[test]
     fn a_file_another_program_holds_for_a_moment_is_still_moved_replaced_and_deleted() {
         use std::os::windows::fs::OpenOptionsExt;

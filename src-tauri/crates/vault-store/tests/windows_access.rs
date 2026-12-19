@@ -1,6 +1,5 @@
 //! Exercise foreground displacement detection and Retry with a real NTFS access denial.
 //! The handle-level delete-pending case lives beside the Windows disposition query.
-#![cfg(windows)]
 
 use std::{
     path::Path,

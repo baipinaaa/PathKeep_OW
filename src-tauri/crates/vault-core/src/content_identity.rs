@@ -118,18 +118,15 @@ fn field(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(bytes);
 }
 
-/// Every byte of a name or a symlink's target: its UTF-8 where it is Unicode, which every system
-/// writes the same way, and otherwise the system's own bytes behind a different first byte.
-/// `display()` would turn every byte that is not UTF-8 into the same `�`, so two names would read
+/// Every unit of a name or a symlink's target: its UTF-8 where it is Unicode, and otherwise
+/// Windows' UTF-16 code units in little-endian order behind a different first byte.
+/// `display()` would turn every unpaired surrogate into the same `�`, so two names would read
 /// as one.
 fn exact(name: &OsStr) -> Vec<u8> {
     if let Some(text) = name.to_str() {
         return [&[0u8][..], text.as_bytes()].concat();
     }
     let mut bytes = vec![1u8];
-    #[cfg(unix)]
-    bytes.extend_from_slice(std::os::unix::ffi::OsStrExt::as_bytes(name));
-    #[cfg(windows)]
     bytes.extend(std::os::windows::ffi::OsStrExt::encode_wide(name).flat_map(u16::to_le_bytes));
     bytes
 }
@@ -260,44 +257,3 @@ mod tests {
         assert_ne!(of(&index).unwrap().unwrap(), first, "a file moved");
         assert_eq!(of(&folder.path().join("nothing")).unwrap(), None);
     }
-
-    // A name may hold any byte but `/` and NUL, and a symlink's target any byte but NUL. Folders
-    // whose files have other names, and links with other targets, never read the same, however the
-    // bytes line up: a name that reads like the next entry, a name that runs on into the next one, a
-    // target that is not UTF-8.
-    #[cfg(unix)]
-    #[test]
-    fn names_and_targets_count_byte_for_byte() {
-        use std::os::unix::{ffi::OsStrExt, fs::symlink};
-        let folder = tempfile::tempdir().unwrap();
-        let make = |name: &str| {
-            let path = folder.path().join(name);
-            std::fs::create_dir(&path).unwrap();
-            path
-        };
-        let two = make("two");
-        std::fs::write(two.join("a"), b"x").unwrap();
-        std::fs::write(two.join("b"), b"y").unwrap();
-        let (x, y) = (of(&two.join("a")).unwrap().unwrap(), of(&two.join("b")).unwrap().unwrap());
-
-        let reads_like_two = make("reads like two");
-        std::fs::write(reads_like_two.join(format!("a\t{x}\nb")), b"y").unwrap();
-        assert_ne!(of(&reads_like_two).unwrap(), of(&two).unwrap(), "a name like two entries");
-        let runs_on = make("runs on");
-        std::fs::create_dir(runs_on.join(format!("a{x}"))).unwrap();
-        std::fs::write(runs_on.join(format!("a{x}/b")), b"y").unwrap();
-        assert_ne!(of(&runs_on).unwrap(), of(&two).unwrap(), "a name that runs on");
-
-        let linked = make("linked");
-        symlink("t", linked.join("a")).unwrap();
-        std::fs::write(linked.join("b"), b"y").unwrap();
-        let one_link = make("one link");
-        symlink(format!("t\nb\t{y}"), one_link.join("a")).unwrap();
-        assert_ne!(of(&one_link).unwrap(), of(&linked).unwrap(), "a target like two entries");
-        for (name, target) in [("ff", b"t\xff"), ("fe", b"t\xfe")] {
-            symlink(std::ffi::OsStr::from_bytes(target), folder.path().join(name)).unwrap();
-        }
-        let [ff, fe] = ["ff", "fe"].map(|name| of(&folder.path().join(name)).unwrap());
-        assert_ne!(ff, fe, "targets that are not UTF-8");
-    }
-}

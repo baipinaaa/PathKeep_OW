@@ -35,7 +35,6 @@ pub struct Identity {
     pub bundle_identifier: &'static str,
     pub keyring_service: &'static str,
     pub schedule_label: &'static str,
-    pub login_item_label: &'static str,
     pub autostart_name: &'static str,
     pub windows_upgrade_code: &'static str,
     pub legacy_schedule_labels: &'static [&'static str],
@@ -47,7 +46,6 @@ const PRODUCTION: Identity = Identity {
     bundle_identifier: "com.yi-ting.pathkeep",
     keyring_service: "com.yi-ting.pathkeep",
     schedule_label: "com.yi-ting.pathkeep.backup",
-    login_item_label: "com.yi-ting.pathkeep.login",
     autostart_name: "PathKeep",
     windows_upgrade_code: "818daeb2-ee49-5696-a1db-bee51050939c",
     legacy_schedule_labels: &[
@@ -62,7 +60,6 @@ const DEVELOPMENT: Identity = Identity {
     bundle_identifier: "com.yi-ting.pathkeep.dev",
     keyring_service: "com.yi-ting.pathkeep.dev",
     schedule_label: "com.yi-ting.pathkeep.dev.backup",
-    login_item_label: "com.yi-ting.pathkeep.dev.login",
     autostart_name: "PathKeep Dev",
     windows_upgrade_code: "37e94b55-0506-58ec-9137-e48b4c732ae8",
     legacy_schedule_labels: &[],
@@ -143,7 +140,7 @@ pub fn identity_report(binary: BinaryKind) -> String {
         BinaryKind::Worker => "worker",
     };
     format!(
-        r#"{{"schemaVersion":1,"binary":"{kind}","classification":"{}","debugAssertions":{},"defaultRootQualifier":"{}","defaultRootOrganization":"{}","defaultRootApplication":"{}","bundleIdentifier":"{}","keyringService":"{}","scheduleLabel":"{}","loginItemLabel":"{}","autostartName":"{}","windowsUpgradeCode":"{}"}}"#,
+        r#"{{"schemaVersion":1,"binary":"{kind}","classification":"{}","debugAssertions":{},"defaultRootQualifier":"{}","defaultRootOrganization":"{}","defaultRootApplication":"{}","bundleIdentifier":"{}","keyringService":"{}","scheduleLabel":"{}","autostartName":"{}","windowsUpgradeCode":"{}"}}"#,
         CURRENT.name(),
         cfg!(debug_assertions),
         id.qualifier,
@@ -152,7 +149,6 @@ pub fn identity_report(binary: BinaryKind) -> String {
         id.bundle_identifier,
         id.keyring_service,
         id.schedule_label,
-        id.login_item_label,
         id.autostart_name,
         id.windows_upgrade_code
     )
@@ -169,31 +165,4 @@ pub fn print_if_requested(binary: BinaryKind) -> bool {
     }
     println!("{}", identity_report(binary));
     true
-}
-
-/// The Linux runtime identifies both the mounted contents and the persistent package.
-#[derive(Default)]
-pub struct AppImageEnv {
-    pub appdir: Option<PathBuf>,
-    pub appimage: Option<PathBuf>,
-}
-
-impl AppImageEnv {
-    pub fn current() -> Self {
-        if cfg!(target_os = "linux") {
-            Self {
-                appdir: std::env::var_os("APPDIR").map(PathBuf::from),
-                appimage: std::env::var_os("APPIMAGE").map(PathBuf::from),
-            }
-        } else {
-            Self::default()
-        }
-    }
-
-    /// An unrelated executable can inherit these variables from its launcher.
-    pub fn package_for(&self, executable: &Path) -> Option<&Path> {
-        let mount = self.appdir.as_deref()?;
-        let image = self.appimage.as_deref()?;
-        (mount.is_absolute() && executable.starts_with(mount) && image.is_file()).then_some(image)
-    }
 }

@@ -1,8 +1,7 @@
 //! Responsibilities: measure index jobs as the queue runs them, admission, claim, progress
 //! writes and publication included: the first build, the check that asks for no update when
 //! nothing is new, and an update after a day of new pages. Each pass records what the process
-//! sent to storage (Linux `/proc/self/io`, macOS `proc_pid_rusage`), so a run under
-//! `strace -f -y` on Linux can attribute it per file, and the memory it held when the pass
+//! sent to storage or the memory it held are not measured on Windows.
 //! ended and the most it held so far.
 //! Not responsible for: the embedding service's speed (vectors are seeded) or fixture setup,
 //! which is outside every measurement.
@@ -140,64 +139,21 @@ struct Measurement {
     asked: bool,
     /// Bytes the index's files take after the pass.
     index_bytes: u64,
-    /// Bytes the process sent to storage during the pass; `None` off Linux and macOS.
+    /// Bytes the process sent to storage during the pass; always `None` on Windows.
     written_bytes: Option<u64>,
     /// Memory in use when the pass ended, and the most the process held so far (`memory`).
     memory_bytes: Option<u64>,
     peak_memory_bytes: Option<u64>,
 }
 
-/// Bytes the process sent to storage so far. Linux: `write_bytes - cancelled_write_bytes` from
-/// `/proc/self/io`, the measure the speed runs use. macOS: the disk writes the kernel counts for
-/// the process (`ri_diskio_byteswritten`), so a Mac run reads close to, not the same as, Linux.
+/// Process storage writes are not measured on Windows.
 fn written() -> Option<u64> {
-    #[cfg(target_os = "macos")]
-    {
-        Some(usage()?.ri_diskio_byteswritten)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let io = std::fs::read_to_string("/proc/self/io").ok()?;
-        let field = |name: &str| {
-            io.lines().find_map(|line| line.strip_prefix(name)?.trim().parse::<u64>().ok())
-        };
-        Some(field("write_bytes:")?.saturating_sub(field("cancelled_write_bytes:")?))
-    }
+    None
 }
 
-/// The memory the process uses now and the most it used so far, in bytes: on macOS the
-/// footprint Activity Monitor shows, elsewhere the resident set. The target machine has 8 GB,
-/// so a pass is judged by the most it held, not only by its time.
+/// Process memory figures are not measured on Windows.
 fn memory() -> Option<(u64, u64)> {
-    #[cfg(target_os = "macos")]
-    {
-        let usage = usage()?;
-        Some((usage.ri_phys_footprint, usage.ri_lifetime_max_phys_footprint))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let status = std::fs::read_to_string("/proc/self/status").ok()?;
-        let kib = |name: &str| {
-            status.lines().find_map(|line| {
-                line.strip_prefix(name)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()
-            })
-        };
-        Some((kib("VmRSS:")? * 1024, kib("VmHWM:")? * 1024))
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn usage() -> Option<libc::rusage_info_v4> {
-    let mut usage = unsafe { std::mem::zeroed::<libc::rusage_info_v4>() };
-    // SAFETY: a valid v4 output buffer and the current process id.
-    let status = unsafe {
-        libc::proc_pid_rusage(
-            libc::getpid(),
-            libc::RUSAGE_INFO_V4,
-            (&mut usage as *mut libc::rusage_info_v4).cast(),
-        )
-    };
-    (status == 0).then_some(usage)
+    None
 }
 
 fn bytes_under(path: &std::path::Path) -> Result<u64> {

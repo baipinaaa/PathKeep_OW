@@ -197,35 +197,7 @@ fn cancellation_and_destination_failure_never_emit_a_complete_footer() {
     assert!(!temp.path().join("missing.sqlite").exists());
 }
 
-#[cfg(unix)]
-#[test]
-fn an_ambient_directory_alias_does_not_make_the_selected_file_unreadable() {
-    let temp = tempfile::tempdir().unwrap();
-    let directory = temp.path().join("real");
-    std::fs::create_dir(&directory).unwrap();
-    let source = Connection::open(directory.join("source.sqlite")).unwrap();
-    source
-        .execute_batch("CREATE TABLE items(value TEXT); INSERT INTO items VALUES('retained');")
-        .unwrap();
-    let alias = temp.path().join("alias");
-    std::os::unix::fs::symlink(&directory, &alias).unwrap();
-    let mut output = Vec::new();
-    let report = capture_sqlite(&alias.join("source.sqlite"), &mut output, &|| false).unwrap();
-    assert!(report.complete);
-    assert_eq!(rows(&records(&output), "items").len(), 1);
-}
 
-#[cfg(unix)]
-#[test]
-fn final_component_symlink_is_not_followed() {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("source.sqlite");
-    let source = Connection::open(&path).unwrap();
-    source.execute_batch("CREATE TABLE items(value TEXT);").unwrap();
-    let link = temp.path().join("link.sqlite");
-    std::os::unix::fs::symlink(&path, &link).unwrap();
-    assert!(capture_sqlite(&link, &mut Vec::new(), &|| false).is_err());
-}
 
 #[test]
 fn growing_one_table_reuses_the_following_tables_bytes() {

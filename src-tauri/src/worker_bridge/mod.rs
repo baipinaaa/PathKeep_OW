@@ -322,7 +322,6 @@ mod tests {
 
         let unlock_error = unlock_app_session_impl(UnlockAppSessionRequest {
             passcode: Some("9999".to_string()),
-            use_biometric: false,
         })
         .expect_err("wrong passcode should fail");
         assert!(unlock_error.message.contains("did not match"));
@@ -332,7 +331,6 @@ mod tests {
 
         let unlocked = unlock_app_session_impl(UnlockAppSessionRequest {
             passcode: Some("2468".to_string()),
-            use_biometric: false,
         })
         .expect("unlock app session");
         assert!(!unlocked.locked);

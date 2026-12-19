@@ -269,34 +269,6 @@ fn measure_agent_page_requests() {
     });
 }
 
-#[cfg(unix)]
-#[test]
-fn denied_reference_only_output_makes_backup_partial() {
-    use std::{io::Write, os::unix::fs::PermissionsExt};
-    let f = Fixture::new(true);
-    let root = f.temp.path().join("pi");
-    let file = root.join("sessions/test.jsonl");
-    pi(&file, "r", 3);
-    let output = root.join("outputs/private.txt");
-    write(&output, b"unretained");
-    std::fs::set_permissions(output.parent().unwrap(), std::fs::Permissions::from_mode(0o000))
-        .unwrap();
-    if std::fs::File::open(&output).is_ok() {
-        return;
-    }
-    writeln!(std::fs::OpenOptions::new().append(true).open(file).unwrap(),"{}",json!({"type":"message","id":"m","message":{"role":"bashExecution","fullOutputPath":"outputs/private.txt"}})).unwrap();
-    let (task, run) =
-        finished(&f, |e| backups::enable(&f.session, enable_request(&review(&f, &root, "pi")), e));
-    std::fs::set_permissions(output.parent().unwrap(), std::fs::Permissions::from_mode(0o700))
-        .unwrap();
-    assert_eq!(task["state"], "partial");
-    assert_eq!(run["warnings"][0]["detail"], "authority_unavailable");
-    // The attachment's own path stays out of the run; the conversation that points to it is named.
-    assert!(
-        run["warnings"][0]["path"].as_str().is_some_and(|p| p.ends_with("test.jsonl")),
-        "{run}"
-    );
-}
 
 #[test]
 fn cowork_inventory_retires_replaced_audit_membership() {

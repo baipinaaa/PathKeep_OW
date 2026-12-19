@@ -14,8 +14,7 @@
 //! ## Not responsible for
 //! - Drawing the menu (`tray.rs`), its text (`copy.rs`), backup status
 //!   bookkeeping (`status.rs`), login items (`login_item.rs`), window
-//!   behaviour (`window.rs`), quitting while work runs (`quit.rs`) or the
-//!   macOS menu bar's own menus (`app_menu.rs`).
+//!   behaviour (`window.rs`), or quitting while work runs (`quit.rs`).
 //!
 //! ## Failure modes
 //! Background startup shows a window or loses the tray when its preference is off.
@@ -31,13 +30,9 @@
 //! (`tray.rs`); AppKit traps when a status item is torn down anywhere else.
 //! Off the main thread, ask [`icon_shown`] instead of `tray_by_id`.
 
-#[cfg(target_os = "macos")]
-mod app_menu;
 mod copy;
 mod login_item;
 mod quit;
-#[cfg(target_os = "linux")]
-mod resize_edges;
 mod status;
 mod tray;
 mod window;
@@ -68,9 +63,6 @@ pub(crate) use status::{BackupSource, run_backup};
 pub(crate) use tray::start_menu_bar_backup;
 #[cfg_attr(test, allow(unused_imports))]
 pub(crate) use window::on_window_event;
-// The menu bar's menu clicks (macOS); `setup` installs the menus.
-#[cfg(all(target_os = "macos", not(test)))]
-pub(crate) use app_menu::on_menu_event as on_app_menu_event;
 // For lib.rs's exit hook and the quit commands (the app's and the dev bridge's).
 #[cfg(feature = "devtools-bridge")]
 pub(crate) use quit::QUIT_REQUEST_EVENT;
@@ -81,7 +73,7 @@ pub(crate) use quit::{
 // Used by the desktop entrypoint and the single-instance owner.
 #[cfg(not(test))]
 pub(crate) use window::{hide_e2e_window, show_main_window};
-// Startup (every build: off macOS the main window is created without the system's title bar)
+// Startup (the main window is created without the system's title bar)
 // and the dev bridge use the configured main window label.
 #[cfg(any(not(test), feature = "devtools-bridge"))]
 pub(crate) use window::MAIN_WINDOW;
@@ -194,21 +186,14 @@ pub(crate) fn setup<R: Runtime>(
             tauri::async_runtime::spawn_blocking(move || refresh_status_from_disk(&handle, None));
         });
     }
-    #[cfg(target_os = "macos")]
-    app_menu::install(app, language);
     let shown = (background || config.menu_bar_icon)
         && show_icon(app)
             .inspect_err(|error| log::warn!("menu bar icon: {}", error.message))
             .is_ok();
-    let has_dock = cfg!(target_os = "macos");
     window::apply_startup_window(
         app,
-        window::startup_window(launched_at_login || background, shown || background, has_dock),
+        window::startup_window(launched_at_login || background, shown || background),
     );
-    if let Err(error) = login_item::refresh() {
-        log::warn!("could not update the login item: {error:#}");
-    }
-
     let app = app.clone();
     std::thread::spawn(move || {
         refresh_status_from_disk(&app, None);
@@ -253,22 +238,11 @@ pub(crate) fn config_saved<R: Runtime>(app: &AppHandle<R>, config: &AppConfig) {
         hide_icon(app);
     }
     let language = menu_language(config);
-    let changed = with_state(app, |state| {
+    with_state(app, |state| {
         state.status.apply_policy(&config.capture_policy);
-        let changed = state.language != language;
         state.language = language;
         state.render();
-        changed
     });
-    #[cfg(target_os = "macos")]
-    if changed {
-        let handle = app.clone();
-        if let Err(error) = app.run_on_main_thread(move || app_menu::install(&handle, language)) {
-            log::warn!("could not rebuild the menu bar in the new language: {error}");
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = changed;
 }
 
 fn show_icon<R: Runtime>(app: &AppHandle<R>) -> Result<(), CommandError> {

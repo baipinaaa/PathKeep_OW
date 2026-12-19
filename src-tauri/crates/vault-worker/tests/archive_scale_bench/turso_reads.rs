@@ -387,18 +387,7 @@ pub(super) fn directory_bytes(path: &Path) -> u64 {
         .sum()
 }
 
-#[cfg(unix)]
-pub(super) fn peak_rss_bytes() -> Option<u64> {
-    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
-    // The OS fills this POD structure when getrusage succeeds.
-    let result = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
-    if result != 0 {
-        return None;
-    }
-    let peak = unsafe { usage.assume_init() }.ru_maxrss as u64;
-    Some(if cfg!(target_os = "macos") { peak } else { peak * 1024 })
-}
-#[cfg(not(unix))]
+
 pub(super) fn peak_rss_bytes() -> Option<u64> {
     None
 }

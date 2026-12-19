@@ -2,8 +2,7 @@
 //! Regression tests for the canonical archive domain.
 use super::*;
 use crate::config::{ProjectPaths, project_paths_with_root};
-#[cfg(unix)]
-use crate::utils::{restore_test_env_var, test_env_lock};
+;
 use browser_history_parser::{ContextEvidence, NativeEntity, TypedEvidenceBatch};
 use rusqlite::{Connection, params};
 use std::collections::BTreeMap;
@@ -156,54 +155,6 @@ pub(super) fn seed_chrome_fixture(root: &Path) -> PathBuf {
     chrome_root
 }
 
-#[cfg(unix)]
-#[test]
-fn backup_keeps_readable_profiles_when_safari_staging_loses_access() {
-    let vault = crate::Vault::open_temp().unwrap();
-    let _guard = test_env_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let dir = tempdir().expect("tempdir");
-    let chrome_root = seed_chrome_fixture(dir.path());
-    let safari_root = dir.path().join("Safari");
-    fs::create_dir_all(&safari_root).expect("create safari root");
-    let safari_history = safari_root.join("History.db");
-    fs::create_dir(&safari_history).expect("create unreadable staging source");
-    let original_chrome = std::env::var_os("CHB_CHROME_USER_DATA_DIR");
-    let original_safari = std::env::var_os("CHB_SAFARI_ROOT");
-    unsafe {
-        std::env::set_var("CHB_CHROME_USER_DATA_DIR", &chrome_root);
-        std::env::set_var("CHB_SAFARI_ROOT", &safari_root);
-    }
-
-    let paths = sample_paths(dir.path());
-    let config = AppConfig {
-        initialized: true,
-        selected_profile_ids: vec!["chrome:Default".to_string(), "safari:default".to_string()],
-        ..AppConfig::default()
-    };
-
-    crate::config::ensure_paths(&paths).expect("paths");
-    let report = run_backup(&vault.with_config(config.clone()), None).expect("run backup");
-    assert_eq!(report.run.as_ref().expect("run").new_visits, 2);
-    assert_eq!(report.run.as_ref().expect("run").status, "partial");
-    assert_eq!(report.profiles.len(), 2);
-    assert_eq!(report.profiles[0].profile_id, "chrome:Default");
-    assert!(matches!(&report.profiles[1].outcome,
-        crate::models::ProfileOutcome::Unavailable { code } if code == "source-unreadable"));
-    assert!(
-        report
-            .warning_details
-            .iter()
-            .any(|warning| warning.profile_id.as_deref() == Some("safari:default")
-                && warning.code == "source-unreadable")
-    );
-
-    let history = vault.store().read(vault_store::Db::Archive,|s| s.query("SELECT p.profile_key FROM visits v JOIN source_profiles p ON p.id=v.source_profile_id",(),|r|Ok(r.get::<String>(0)?))).unwrap();
-    assert_eq!(history.len(), 2);
-    assert!(history.iter().all(|entry| entry.starts_with("chrome:")));
-
-    restore_test_env_var("CHB_CHROME_USER_DATA_DIR", original_chrome.as_deref());
-    restore_test_env_var("CHB_SAFARI_ROOT", original_safari.as_deref());
-}
 
 #[test]
 fn a_scheduled_backup_waits_its_interval_only_after_a_run_that_kept_a_profile() {

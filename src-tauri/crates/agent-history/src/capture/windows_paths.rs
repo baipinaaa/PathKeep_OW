@@ -34,7 +34,6 @@ fn same_name(left: &OsStr, right: &OsStr) -> bool {
     if left.eq_ignore_ascii_case(right) {
         return true;
     }
-    #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
@@ -45,10 +44,6 @@ fn same_name(left: &OsStr, right: &OsStr) -> bool {
             CompareStringOrdinal(a.as_ptr(), a.len() as i32, b.as_ptr(), b.len() as i32, 1)
                 == CSTR_EQUAL
         }
-    }
-    #[cfg(not(windows))]
-    {
-        false
     }
 }
 
@@ -65,7 +60,6 @@ mod tests {
             Some(Path::new("Output.txt"))
         );
         assert_eq!(suffix(Path::new("profiles/Approved-other/Output.txt"), grant), None);
-        #[cfg(windows)]
         assert_eq!(
             suffix(
                 Path::new("c:/PROFILES/approved/Output.txt"),

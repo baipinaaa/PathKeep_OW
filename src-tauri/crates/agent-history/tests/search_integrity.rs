@@ -297,21 +297,3 @@ fn explicit_rebuild_repairs_a_corrupt_segment_even_when_commit_metadata_survives
     assert!(repair.rebuilt);
     assert_eq!(archive.search(&query("repairneedle")).unwrap().total, 1);
 }
-
-#[cfg(unix)]
-#[test]
-fn rebuilding_rejects_a_search_parent_redirected_outside_the_archive() {
-    let temporary = TempDir::new().unwrap();
-    let root = temporary.path().join("archive");
-    let archive = archive(&root);
-    publish(&archive, "pi-a", Harness::Pi, "/work/a", "knownword", true);
-    let external = temporary.path().join("unrelated");
-    std::fs::create_dir_all(external.join("agent-history-search")).unwrap();
-    let sentinel = external.join("agent-history-search/user-file");
-    std::fs::write(&sentinel, b"must survive").unwrap();
-    std::fs::rename(root.join("derived"), root.join("original-derived")).unwrap();
-    std::os::unix::fs::symlink(&external, root.join("derived")).unwrap();
-
-    assert!(matches!(archive.synchronize_search(), Err(Error::InvalidInput(_))));
-    assert_eq!(std::fs::read(&sentinel).unwrap(), b"must survive");
-}

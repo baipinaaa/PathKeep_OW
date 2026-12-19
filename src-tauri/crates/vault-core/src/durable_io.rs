@@ -48,135 +48,19 @@ use std::time::{Duration, SystemTime};
 // decision (`handle_fsync_errno`) always run; only a TEST may pre-load a directive that makes
 // `full_fsync` take the recovery branch *as if* `fcntl` had returned a given `errno`. The
 // thread-local is read on every call (production default = "no fault, run the real barrier") and is
-// written only by the `#[cfg(all(unix, test))]` setter below, so test threads are isolated from each
 // other and from production with zero behavioural change at runtime.
 
-#[cfg(unix)]
-use std::cell::RefCell;
-#[cfg(unix)]
-use std::collections::VecDeque;
-
-#[cfg(unix)]
-thread_local! {
-    /// FIFO of per-`full_fsync`-call directives. Each `full_fsync` pops the front: `Some(errno)`
-    /// drives the recovery code as if `fcntl(F_FULLFSYNC)` had failed with that errno; `None` (or an
-    /// empty queue) runs the real barrier. Always empty in production.
-    static FSYNC_FAULTS: RefCell<VecDeque<Option<i32>>> = const { RefCell::new(VecDeque::new()) };
-}
-
-/// Pops the next injected `full_fsync` directive. `None` => run the real barrier (always so in
-/// production, where the queue is never written).
-#[cfg(unix)]
-fn next_fsync_fault() -> Option<i32> {
-    FSYNC_FAULTS.with(|queue| queue.borrow_mut().pop_front().flatten())
-}
-
-/// Queues per-`full_fsync` fault directives for the current test thread (replacing any prior queue).
-#[cfg(all(unix, any(test, feature = "test-fixtures")))]
-pub(crate) fn inject_fsync_faults(faults: Vec<Option<i32>>) {
-    FSYNC_FAULTS.with(|queue| {
-        let mut queue = queue.borrow_mut();
-        queue.clear();
-        queue.extend(faults);
-    });
-}
-
-/// Exercise the complete save-command result on Unix without replacing its actual rename.
-#[cfg(all(unix, feature = "test-fixtures"))]
-pub fn fail_next_atomic_parent_sync() {
-    inject_fsync_faults(vec![None, Some(libc::EIO)]);
-}
-
-/// `true` when `errno` means the filesystem/handle cannot provide a real platter barrier, so we
-/// degrade to a best-effort `sync_all` rather than hard-failing a user-chosen archive location
-/// forever. Mirrors SQLite's `os_unix.c` handling of `F_FULLFSYNC`. (Comparisons, not a `matches!`
-/// pattern, because `ENOTSUP == EOPNOTSUPP` on Linux — a duplicate match arm is an
-/// unreachable-pattern warning under `-D warnings`.)
-#[cfg(unix)]
-fn is_unsupported_fsync_errno(errno: i32) -> bool {
-    errno == libc::ENOTSUP
-        || errno == libc::EOPNOTSUPP
-        || errno == libc::EINVAL
-        || errno == libc::ENOSYS
-}
-
-/// Maps a failed barrier `errno` to either a best-effort `sync_all` fallback (unsupported
-/// filesystems) or a propagated fatal error. Shared by the real macOS `fcntl` error arm and the test
-/// seam so both exercise the identical recovery decision.
-#[cfg(unix)]
-fn handle_fsync_errno(file: &File, errno: i32) -> Result<()> {
-    if is_unsupported_fsync_errno(errno) {
-        // Best-effort: `sync_all` still reaches the drive cache, the strongest guarantee these
-        // filesystems offer. Durable-enough beats a permanent hard failure on exFAT/SMB/NFS.
-        return file.sync_all().context("sync_all fallback after F_FULLFSYNC unsupported");
-    }
-    Err(io::Error::from_raw_os_error(errno)).context("F_FULLFSYNC failed")
-}
-
-/// Performs the real platter barrier for `file`, with no fault injection.
-#[cfg(target_os = "macos")]
-fn real_full_fsync(file: &File) -> Result<()> {
-    use std::os::unix::io::AsRawFd;
-    // SAFETY: the fd is owned by `file` and stays valid for this call.
-    let rc = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) };
-    if rc == -1 {
-        let errno = io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO);
-        return handle_fsync_errno(file, errno);
-    }
-    Ok(())
-}
-
-/// Performs the real platter barrier for `file`, with no fault injection.
-#[cfg(not(target_os = "macos"))]
-fn real_full_fsync(file: &File) -> Result<()> {
+/// Flushes a file's data and metadata to stable storage.
+fn full_fsync(file: &File) -> Result<()> {
     file.sync_all().context("sync_all failed")
 }
 
-/// Flushes a file's (or directory's) data + metadata all the way to stable storage.
-///
-/// macOS `File::sync_all` only reaches the drive cache; `F_FULLFSYNC` is the real platter barrier.
-/// Every other platform uses `sync_all`. On macOS, an `F_FULLFSYNC` rejection from a filesystem that
-/// doesn't support it degrades to a best-effort `sync_all` (see [`handle_fsync_errno`]); only a
-/// genuinely fatal errno propagates.
-fn full_fsync(file: &File) -> Result<()> {
-    #[cfg(unix)]
-    {
-        if let Some(errno) = next_fsync_fault() {
-            return handle_fsync_errno(file, errno);
-        }
-    }
-    real_full_fsync(file)
-}
-
-/// Fsyncs the directory at `dir` itself (its own metadata), routing the handle through the same
-/// platter barrier as data. Used to make a freshly-populated directory's new entries durable — e.g.
-/// the cross-directory `rename` that moves the canonical DBs into `quarantine/<ts>/` only becomes
-/// crash-durable once the destination directory is fsynced (otherwise a power loss can leave the
-/// moved file in NEITHER directory). On a filesystem that rejects F_FULLFSYNC on a directory fd it
-/// degrades to `sync_all` (see `handle_fsync_errno`). A no-op on non-unix targets.
-#[cfg(unix)]
-pub(crate) fn fsync_dir(dir: &Path) -> Result<()> {
-    let handle =
-        File::open(dir).with_context(|| format!("open dir {} for fsync", dir.display()))?;
-    full_fsync(&handle).with_context(|| format!("fsync dir {}", dir.display()))
-}
-
-#[cfg(not(unix))]
+/// Windows cannot fsync a directory; rename durability is handled by the OS.
 pub(crate) fn fsync_dir(_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Fsyncs the directory that holds `path`, so a freshly renamed entry survives a crash. Delegates to
-/// [`fsync_dir`] (same platter barrier as data); if the filesystem rejects `F_FULLFSYNC` on a
-/// directory fd it degrades to `sync_all`. A no-op on non-unix targets (Windows rename durability is
-/// handled by the OS differently and there is no portable directory fsync).
-#[cfg(unix)]
-fn fsync_parent_dir(path: &Path) -> Result<()> {
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-    fsync_dir(dir)
-}
-
-#[cfg(not(unix))]
+/// Windows rename durability is handled by the OS; no portable directory fsync exists.
 fn fsync_parent_dir(_path: &Path) -> Result<()> {
     Ok(())
 }
@@ -290,7 +174,7 @@ pub(crate) fn fsync_file_durably(path: &Path) -> Result<()> {
 /// denied"). Elsewhere a read-only handle flushes the same, and the file is opened as before. A
 /// program that holds the file for a moment, as one does right after it is written, is waited for.
 fn open_to_flush(path: &Path) -> io::Result<File> {
-    vault_fs::retry_while_held(|| fs::OpenOptions::new().read(true).write(cfg!(windows)).open(path))
+    vault_fs::retry_while_held(|| fs::OpenOptions::new().read(true).write(true).open(path))
 }
 
 /// Durably removes the file at `path`: a no-op when already absent (idempotent),
@@ -340,60 +224,7 @@ fn rename_no_replace_once(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-#[cfg(unix)]
-fn c_path(path: &Path) -> io::Result<std::ffi::CString> {
-    use std::os::unix::ffi::OsStrExt;
-    std::ffi::CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a path with a NUL byte"))
-}
-
-/// The system's own no-replace rename; `None` when the file system or kernel does not offer it.
-#[cfg(target_os = "macos")]
-fn exclusive_rename(from: &Path, to: &Path) -> Option<io::Result<()>> {
-    let (from, to) = match (c_path(from), c_path(to)) {
-        (Ok(from), Ok(to)) => (from, to),
-        (Err(error), _) | (_, Err(error)) => return Some(Err(error)),
-    };
-    // SAFETY: two NUL-terminated paths that outlive the call.
-    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
-        return Some(Ok(()));
-    }
-    let error = io::Error::last_os_error();
-    match error.raw_os_error() {
-        Some(libc::ENOTSUP) => None,
-        _ => Some(Err(error)),
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn exclusive_rename(from: &Path, to: &Path) -> Option<io::Result<()>> {
-    let (from, to) = match (c_path(from), c_path(to)) {
-        (Ok(from), Ok(to)) => (from, to),
-        (Err(error), _) | (_, Err(error)) => return Some(Err(error)),
-    };
-    // The system call itself: glibc wraps it only from 2.28, the kernel has it from 3.15.
-    // SAFETY: two NUL-terminated paths that outlive the call; the flag is the documented one.
-    let renamed = unsafe {
-        libc::syscall(
-            libc::SYS_renameat2,
-            libc::AT_FDCWD,
-            from.as_ptr(),
-            libc::AT_FDCWD,
-            to.as_ptr(),
-            libc::RENAME_NOREPLACE,
-        )
-    };
-    if renamed == 0 {
-        return Some(Ok(()));
-    }
-    let error = io::Error::last_os_error();
-    match error.raw_os_error() {
-        Some(libc::EINVAL | libc::ENOSYS) => None,
-        _ => Some(Err(error)),
-    }
-}
-
-#[cfg(windows)]
+/// Windows-only exclusive rename: `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`.
 fn exclusive_rename(from: &Path, to: &Path) -> Option<io::Result<()>> {
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
     let (from, to) = match (verbatim(from), verbatim(to)) {
@@ -411,7 +242,6 @@ fn exclusive_rename(from: &Path, to: &Path) -> Option<io::Result<()>> {
 
 /// A path in the `\\?\` form, NUL-terminated, as the standard library passes its own: a data
 /// folder deep enough to pass 260 characters is not refused.
-#[cfg(windows)]
 fn verbatim(path: &Path) -> io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;
     let wide: Vec<u16> = std::path::absolute(path)?.as_os_str().encode_wide().collect();
@@ -425,11 +255,6 @@ fn verbatim(path: &Path) -> io::Result<Vec<u16>> {
     };
     verbatim.push(0);
     Ok(verbatim)
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-fn exclusive_rename(_from: &Path, _to: &Path) -> Option<io::Result<()>> {
-    None
 }
 
 /// Removes orphaned `.pk-durable-*` temp files left in `dir` when the process was killed between
@@ -519,7 +344,6 @@ mod tests {
     /// Windows refuses to move, replace or delete a file another program has open without delete
     /// sharing, as an antivirus scan holds a file it reads right after it was written. Each waits
     /// for the program to let go; one that never does makes it fail, not hang.
-    #[cfg(windows)]
     #[test]
     fn a_file_another_program_holds_for_a_moment_is_still_moved_replaced_and_deleted() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -620,31 +444,5 @@ mod tests {
         assert!(dir.path().join("export.md").exists());
     }
 
-    // --- Barrier fault paths via the seam -----------------
-    //
-    // These drive the SAME production recovery code (`handle_fsync_errno`, the dir-fsync arm) that
-    // the real disk barrier runs, without needing a filesystem that actually rejects F_FULLFSYNC.
 
-    #[cfg(unix)]
-    #[test]
-    fn full_fsync_propagates_a_genuinely_fatal_errno() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("config.json");
-        inject_fsync_faults(vec![Some(libc::EIO)]);
-        let error = atomic_durable_write(&path, b"x").expect_err("fatal fsync must propagate");
-        assert!(error.to_string().contains("F_FULLFSYNC failed"));
-        // A fatal data-barrier failure must abort BEFORE the rename, so no destination appears.
-        assert!(!path.exists(), "must not publish a file whose data was never made durable");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn fsync_parent_dir_reports_directory_fsync_failure() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("config.json");
-        // 1st full_fsync (temp) runs for real; 2nd (the directory) hits a fatal injected errno.
-        inject_fsync_faults(vec![None, Some(libc::EIO)]);
-        let error = atomic_durable_write(&path, b"x").expect_err("dir fsync failure must surface");
-        assert!(error.to_string().contains("fsync dir"));
-    }
 }

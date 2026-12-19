@@ -21,15 +21,13 @@ impl OwnerLock {
     }
 
     /// The app holds this guard until all database work has stopped.
-    #[cfg(any(unix, windows))]
     pub fn acquire(root: &Path) -> Result<Self> {
         let directory = vault_layout::path(root, vault_layout::ArtifactId::ArchiveRoot);
         std::fs::create_dir_all(&directory)?;
         let path = vault_layout::path(root, vault_layout::ArtifactId::OwnerLock);
         let mut file =
             OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
-        // Rust's File::try_lock uses flock(LOCK_EX|LOCK_NB) on Unix and
-        // LockFileEx(LOCKFILE_EXCLUSIVE_LOCK|LOCKFILE_FAIL_IMMEDIATELY) on Windows.
+        // `File::try_lock` uses LockFileEx(LOCKFILE_EXCLUSIVE_LOCK|LOCKFILE_FAIL_IMMEDIATELY).
         match file.try_lock() {
             Ok(()) => {
                 file.set_len(0)?;

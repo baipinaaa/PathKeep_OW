@@ -111,15 +111,6 @@ fn same_size_mutation_during_copy_does_not_produce_a_valid_mixed_snapshot() {
     });
 }
 
-#[cfg(unix)]
-#[test]
-fn named_file_replacement_is_detected_even_when_the_old_handle_stays_readable() {
-    changed_during_copy(|path| {
-        let replacement = path.with_extension("replacement");
-        fs::write(&replacement, fs::read(path).unwrap()).unwrap();
-        fs::rename(&replacement, path).unwrap();
-    });
-}
 
 #[test]
 fn source_removed_after_inspection_is_reported_as_changed() {
@@ -172,52 +163,4 @@ fn selected_file_authorizes_only_itself() {
     let sibling = directory.path().join("unselected.jsonl");
     fs::write(&sibling, b"private").unwrap();
     assert!(ensure_source_path(&sibling, &path).is_err());
-}
-
-#[cfg(unix)]
-#[test]
-fn symlinks_at_root_leaf_or_descendant_directory_are_rejected() {
-    use std::os::unix::fs::symlink;
-    let source = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
-    fs::write(outside.path().join("secret"), b"private").unwrap();
-    symlink(outside.path(), source.path().join("escape")).unwrap();
-    symlink(outside.path().join("secret"), source.path().join("leaf")).unwrap();
-    symlink("missing", source.path().join("dangling")).unwrap();
-    assert!(ensure_source_path(&source.path().join("escape/secret"), source.path()).is_err());
-    assert!(ensure_source_path(&source.path().join("leaf"), source.path()).is_err());
-    assert!(ensure_source_path(&source.path().join("dangling"), source.path()).is_err());
-    assert!(
-        ensure_source_path(&source.path().join("escape/secret"), &source.path().join("escape"))
-            .is_err()
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn ambient_ancestor_aliases_are_resolved_before_establishing_authority() {
-    use std::os::unix::fs::symlink;
-    let directory = tempfile::tempdir().unwrap();
-    let real = directory.path().join("real");
-    fs::create_dir_all(real.join("approved")).unwrap();
-    fs::write(real.join("approved/session"), b"evidence").unwrap();
-    let alias = directory.path().join("ambient-alias");
-    symlink(&real, &alias).unwrap();
-    let root = alias.join("approved");
-    assert_eq!(
-        ensure_source_path(&root.join("session"), &root).unwrap(),
-        real.join("approved/session").canonicalize().unwrap()
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn fifo_is_rejected_without_opening_it_for_a_blocking_read() {
-    use std::{ffi::CString, os::unix::ffi::OsStrExt};
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("pipe.jsonl");
-    let name = CString::new(path.as_os_str().as_bytes()).unwrap();
-    // SAFETY: name is a valid NUL-terminated path owned for the duration of mkfifo.
-    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-    assert!(matches!(inspect(&path, directory.path(), &|| false), Err(Error::InvalidInput(_))));
 }

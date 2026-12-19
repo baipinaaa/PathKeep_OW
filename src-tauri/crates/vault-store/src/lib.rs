@@ -11,14 +11,12 @@ mod engine_log;
 mod error;
 mod existing_files;
 mod maintenance;
-#[cfg(windows)]
 mod maintenance_windows;
 mod migration;
 mod opening;
 #[cfg(feature = "test-page-accounting")]
 mod page_accounting;
 mod pair;
-#[cfg(any(windows, test))]
 mod windows_disposition;
 pub use pair::SCHEMA as PAIR_SCHEMA;
 mod owner_lock;

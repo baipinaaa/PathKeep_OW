@@ -319,27 +319,3 @@ fn missing_source_is_reported_and_regular_files_are_streamed() {
     walk_files(&directory.path().join("missing"), &mut |_| Ok(()), &mut issues).unwrap();
     assert!(issues.iter().any(|issue| issue.code == "source_unavailable"));
 }
-
-#[cfg(unix)]
-#[test]
-fn symlinks_never_expand_discovery_authority_even_when_dangling() {
-    use std::os::unix::fs::symlink;
-    let source = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
-    fs::write(outside.path().join("secret.jsonl"), b"{}\n").unwrap();
-    symlink(outside.path(), source.path().join("escape")).unwrap();
-    symlink("absent", source.path().join("dangling.jsonl")).unwrap();
-    let mut found = Vec::new();
-    let mut issues = Vec::new();
-    walk_files(
-        source.path(),
-        &mut |path| {
-            found.push(path);
-            Ok(())
-        },
-        &mut issues,
-    )
-    .unwrap();
-    assert!(found.is_empty());
-    assert_eq!(issues.iter().filter(|issue| issue.code == "symlink_skipped").count(), 2);
-}

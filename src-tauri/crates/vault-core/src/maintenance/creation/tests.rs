@@ -221,27 +221,6 @@ fn a_log_without_its_store_keeps_the_new_store_out() {
 // A store that cannot be looked at (its folder lost its permissions) is not one that is missing.
 // Taken for one, it was recorded as being made, and the next open after the stamp made it again
 // over the conversations in it. The bring-up stops instead, before it records or stamps anything.
-#[cfg(unix)]
-#[test]
-fn a_store_that_cannot_be_looked_at_is_not_taken_for_a_missing_one() {
-    use std::os::unix::fs::PermissionsExt;
-    let (_root, paths) = released_archive();
-    let store = released_store(&paths);
-    write_marker(&store, Db::Agent, "an ask conversation");
-    store.close().unwrap();
-    drop(store);
-    let derived = paths.app_root.join("derived");
-    fs::set_permissions(&derived, fs::Permissions::from_mode(0o000)).unwrap();
-    let refused = open(&paths);
-    fs::set_permissions(&derived, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(refused.is_err(), "the open stops while the folder cannot be read");
-    assert!(read(&paths).unwrap().is_none(), "nothing was recorded");
-    assert_eq!(layout(&paths), ArchiveLayout::BrowsingV1, "nothing was stamped");
-
-    let vault = open(&paths).unwrap();
-    assert_eq!(marker(&vault, Db::Agent).as_deref(), Some("an ask conversation"));
-    assert_eq!(vault.layout(), ArchiveLayout::AgentHistoryV2);
-}
 
 // A new archive: setup wrote its control, and the first open makes every store. Before the stamp,
 // PathKeep 0.5 can open the folder, and it creates the stores it lacks, which the record also
@@ -572,29 +551,6 @@ fn a_later_builds_compatible_stamp_survives_saves_mode_changes_and_restores() {
 // A power cut during the move of a made store into its place, on exFAT, can leave it under both
 // names. Removing the folder it was made in would free data the store in place still uses: the
 // made name goes into the quarantine instead. A hard link stands in for the two names.
-#[cfg(unix)]
-#[test]
-fn a_store_under_two_names_after_a_cut_move_keeps_both() {
-    use std::os::unix::fs::MetadataExt;
-    let (_root, paths) = released_archive();
-    crash_at(&paths, "promotion-stamped");
-    let record = read(&paths).unwrap().expect("the crash left a record");
-    let made = paths.app_root.join(&record.made_in).join(ADDED[0]);
-    let place = paths.app_root.join(ADDED[0]);
-    fs::hard_link(&made, &place).unwrap();
-
-    let vault = open(&paths).unwrap();
-    assert_eq!(vault.layout(), ArchiveLayout::AgentHistoryV2);
-    vault.close().unwrap();
-    assert!(made_folders(&paths).is_empty());
-    assert_eq!(fs::metadata(&place).unwrap().nlink(), 2, "the other name was deleted");
-    // Only the store's other name: nothing else of the folder was moved in, whatever it holds
-    // (its own lock file has the same bytes as the archive's).
-    let kept = paths.quarantine_dir.join(record.made_in.file_name().unwrap());
-    let kept: Vec<_> =
-        files(&kept).into_keys().map(|path| path.strip_prefix(&kept).unwrap().to_owned()).collect();
-    assert_eq!(kept, [Path::new("0").join(ADDED[0])]);
-}
 
 // On a file system without a journal a power cut during the rename that writes the stamp over the
 // control can leave no control at all. The record keeps the control it writes: the next start

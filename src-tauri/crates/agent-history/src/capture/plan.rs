@@ -256,34 +256,4 @@ mod tests {
         assert_eq!(root_identity(&source).unwrap(), before);
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn missing_root_resolves_parent_components_after_ambient_aliases() {
-        use std::os::unix::fs::symlink;
-        let temporary = tempfile::tempdir().unwrap();
-        fs::create_dir_all(temporary.path().join("target/child")).unwrap();
-        symlink(temporary.path().join("target/child"), temporary.path().join("alias")).unwrap();
-        let source = SourceRoot {
-            harness: Harness::Pi,
-            root: temporary.path().join("alias/../missing-history"),
-        };
-        let before = root_identity(&source).unwrap();
-        fs::create_dir(temporary.path().join("target/missing-history")).unwrap();
-        assert_eq!(root_identity(&source).unwrap(), before);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn non_utf8_root_produces_a_serializable_plan_diagnostic() {
-        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-        let temporary = tempfile::tempdir().unwrap();
-        let source = SourceRoot {
-            harness: Harness::Pi,
-            root: temporary.path().join(OsString::from_vec(vec![0xff])),
-        };
-        let plan = preview(&[source]).unwrap();
-        assert!(plan.roots.is_empty());
-        assert!(plan.issues.iter().any(|issue| issue.code == "source_root_unrepresentable"));
-        assert!(serde_json::to_vec(&plan).is_ok());
-    }
 }

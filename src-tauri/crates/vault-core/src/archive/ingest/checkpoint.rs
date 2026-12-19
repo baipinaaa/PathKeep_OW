@@ -78,36 +78,4 @@ mod tests {
         assert_eq!(checksum(&first), checksum(&second));
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn checkpoint_durability_flush_failures_leave_ledger_and_time_unadvanced() {
-        for preceding_barriers in 0..5 {
-            let vault = Vault::open_temp().unwrap();
-            let snapshot = staged(&vault);
-            let run = crate::archive::write_runs::start(&vault, "backup", "manual", &[]).unwrap();
-            let mut faults = vec![None; preceding_barriers];
-            faults.push(Some(libc::EIO));
-            crate::durable_io::inject_fsync_faults(faults);
-            let result = process_profile_snapshot(
-                &vault,
-                run,
-                &snapshot,
-                true,
-                true,
-                &vault_store::CancelToken::new(),
-                None,
-            );
-            crate::durable_io::inject_fsync_faults(vec![]);
-            assert!(result.is_err(), "checkpoint acknowledged failed barrier {preceding_barriers}");
-            let ledger = Probe::new(&vault)
-                .query_row(
-                    "SELECT (SELECT COUNT(*) FROM snapshots),
-                (SELECT COUNT(last_checkpoint_at) FROM profile_watermarks)",
-                    (),
-                    |r| Ok((r.get::<i64>(0)?, r.get::<i64>(1)?)),
-                )
-                .unwrap();
-            assert_eq!(ledger, (0, 0));
-        }
-    }
 }

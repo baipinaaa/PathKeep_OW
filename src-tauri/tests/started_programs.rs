@@ -22,7 +22,6 @@ use std::{
 const ALLOWED: &[&str] =
     &["crates/vault-build/src/process.rs", "crates/vault-owner-ipc/src/launch.rs"];
 
-/// Test-only modules whose names don't say so: `#[cfg(all(test, unix))] mod benchmark;`.
 const TEST_ONLY: &[&str] =
     &["crates/vault-core/src/search/benchmark.rs", "crates/vault-core/src/search/benchmark/"];
 

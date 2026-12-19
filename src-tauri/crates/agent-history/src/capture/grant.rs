@@ -4,16 +4,6 @@ use std::path::Path;
 
 /// Retain a native directory handle throughout review to detect a replacement.
 pub fn directory_handle(path: &Path) -> std::io::Result<same_file::Handle> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-            .open(path)?;
-        same_file::Handle::from_file(file)
-    }
-    #[cfg(windows)]
     {
         use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
         const REPARSE_POINT: u32 = 0x400;
@@ -34,18 +24,6 @@ pub fn directory_identity(handle: &same_file::Handle) -> std::io::Result<String>
 }
 
 pub(super) fn file_identity(file: &std::fs::File) -> std::io::Result<String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let meta = file.metadata()?;
-        let created = meta
-            .created()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos());
-        Ok(format!("unix:{}:{}:{created:?}", meta.dev(), meta.ino()))
-    }
-    #[cfg(windows)]
     {
         let info = winapi_util::file::information(file)?;
         Ok(format!(

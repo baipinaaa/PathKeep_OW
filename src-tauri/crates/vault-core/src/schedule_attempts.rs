@@ -801,31 +801,4 @@ mod tests {
         assert_eq!(attempts[0].outcome, ScheduledBackupAttemptOutcome::Interrupted);
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn orphan_finalization_skips_noise_corrupt_and_unreadable_records() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let root = tempfile::tempdir().expect("tempdir");
-        let paths = project_paths_with_root(root.path());
-        let directory = attempt_directory(&paths);
-        fs::create_dir_all(&directory).expect("attempt directory");
-        fs::write(directory.join("noise.txt"), b"noise").expect("noise record");
-        fs::write(
-            directory.join(format!("{ATTEMPT_FILE_PREFIX}corrupt{ATTEMPT_FILE_SUFFIX}")),
-            b"{not-json",
-        )
-        .expect("corrupt attempt");
-        let unreadable_path =
-            directory.join(format!("{ATTEMPT_FILE_PREFIX}unreadable{ATTEMPT_FILE_SUFFIX}"));
-        fs::write(&unreadable_path, b"{}").expect("unreadable attempt");
-        fs::set_permissions(&unreadable_path, fs::Permissions::from_mode(0o000))
-            .expect("remove read permission");
-
-        let result = ScheduleAttemptRecorder::begin(&paths);
-
-        fs::set_permissions(&unreadable_path, fs::Permissions::from_mode(0o600))
-            .expect("restore read permission");
-        result.expect("bad historical records do not block a new attempt");
-    }
 }

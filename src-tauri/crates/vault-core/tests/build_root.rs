@@ -18,22 +18,12 @@ fn development_entrypoint_uses_the_development_project_directory() {
         return;
     }
     let root = vault_core::project_paths().unwrap().app_root;
-    #[cfg(target_os = "macos")]
-    {
-        assert!(root.ends_with("Library/Application Support/com.yi-ting.pathkeep-dev"), "{root:?}");
-        assert!(!root.ends_with("Library/Application Support/com.yi-ting.pathkeep"));
-    }
-    #[cfg(target_os = "windows")]
+
     {
         assert!(root.ends_with("yi-ting/pathkeep-dev/data"), "{root:?}");
         assert!(!root.ends_with("yi-ting/pathkeep/data"));
     }
-    #[cfg(target_os = "linux")]
-    {
-        assert!(root.ends_with("pathkeep-dev"), "{root:?}");
-        assert!(!root.ends_with("pathkeep"));
     }
-}
 
 #[test]
 fn empty_root_override_is_rejected_by_the_entrypoint() {
@@ -72,21 +62,9 @@ fn distribution_project_directories_keep_the_released_relative_path_bytes() {
     let identity = vault_build::BuildClass::Distribution.identity();
     let dirs =
         ProjectDirs::from(identity.qualifier, identity.organization, identity.application).unwrap();
-    #[cfg(target_os = "macos")]
-    {
-        assert_eq!(dirs.project_path(), Path::new("com.yi-ting.pathkeep"));
-        assert!(
-            dirs.data_local_dir().ends_with("Library/Application Support/com.yi-ting.pathkeep")
-        );
-    }
-    #[cfg(target_os = "windows")]
+
     {
         assert_eq!(dirs.project_path(), Path::new("yi-ting/pathkeep"));
         assert!(dirs.data_local_dir().ends_with("yi-ting/pathkeep/data"));
     }
-    #[cfg(target_os = "linux")]
-    {
-        assert_eq!(dirs.project_path(), Path::new("pathkeep"));
-        assert!(dirs.data_local_dir().ends_with("pathkeep"));
     }
-}

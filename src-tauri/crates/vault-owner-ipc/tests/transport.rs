@@ -51,24 +51,6 @@ fn protocol_mismatch_returns_typed_error_without_dispatch() {
     assert!(error.message.contains("version"));
 }
 
-#[cfg(unix)]
-#[test]
-fn stale_socket_is_recovered_and_directory_and_socket_are_user_only() {
-    use std::os::unix::{fs::PermissionsExt, net::UnixListener};
-    let root = tempfile::tempdir().unwrap();
-    std::fs::create_dir(root.path().join("ipc")).unwrap();
-    let path = root.path().join("ipc/owner.sock");
-    drop(UnixListener::bind(&path).unwrap());
-    let server = Server::start(root.path(), |_, _| Ok(json!(true))).unwrap();
-    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-    assert_eq!(
-        std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777,
-        0o700
-    );
-    drop(server);
-    assert!(!path.exists());
-}
-
 #[tokio::test]
 async fn malformed_truncated_and_oversized_frames_fail() {
     use tokio::io::AsyncWriteExt;
@@ -101,14 +83,4 @@ fn oversized_reply_is_typed_error_and_owner_survives() {
         rt.block_on(client.request(Request::new("ping", json!({})), |_| {})).unwrap(),
         json!(true)
     );
-}
-
-#[cfg(unix)]
-#[test]
-fn symlinked_socket_directory_is_rejected() {
-    let root = tempfile::tempdir().unwrap();
-    let elsewhere = tempfile::tempdir().unwrap();
-    std::os::unix::fs::symlink(elsewhere.path(), root.path().join("ipc")).unwrap();
-    assert!(Server::start(root.path(), |_, _| Ok(json!(true))).is_err());
-    assert!(!elsewhere.path().join("owner.sock").exists());
 }

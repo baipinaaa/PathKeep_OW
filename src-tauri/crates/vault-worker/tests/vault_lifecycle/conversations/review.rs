@@ -214,23 +214,6 @@ fn unlinked_worker_bytes_survive_in_marked_copy() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn denied_member_names_the_file_and_publishes_nothing() {
-    use std::os::unix::fs::PermissionsExt;
-    let f = Fixture::new(false);
-    let vault = broken(&f);
-    let file = evidence(&f);
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
-    let err = vault_core::maintenance::manual_snapshot(&vault, true).unwrap_err();
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
-    assert!(
-        err.to_string().contains("agent-history.db")
-            && err.to_string().contains("nothing was changed"),
-        "{err:#}"
-    );
-    assert!(vault_core::maintenance::list_snapshots(vault.paths()).unwrap().is_empty());
-}
 
 #[test]
 fn historical_claude_transcripts_remain_raw_after_reparse_and_rebuild() {
@@ -336,39 +319,6 @@ fn a_bad_export_destination_does_not_quarantine_conversations() {
     assert_eq!(fs::read(parent).unwrap(), b"untouched");
 }
 
-#[cfg(unix)]
-#[test]
-fn sole_unlinked_generation_remains_listed_when_install_refuses() {
-    let f = Fixture::new(false);
-    let _corpus = Corpus::seed(&f);
-    let vault = f.vault();
-    vault.store().pause().unwrap().checkpoint().unwrap();
-    let bytes = fs::read(evidence(&f)).unwrap();
-    fs::remove_file(evidence(&f)).unwrap();
-    vault_core::maintenance::reconcile(&vault).unwrap();
-    let plan = preview(&vault, None, None).unwrap();
-    let path = evidence(&f);
-    vault_core::fault_inject::once_at("conversation-repair-closed", move || {
-        fs::write(path, b"new original").unwrap()
-    });
-    assert!(execute(&vault, None, None, &plan.token, Default::default()).is_err());
-    let kept = std::path::Path::new(&plan.kept_as);
-    assert!(
-        vault_core::maintenance::list_snapshots(vault.paths())
-            .unwrap()
-            .iter()
-            .any(|copy| std::path::Path::new(&copy.path) == kept)
-    );
-    assert_eq!(
-        fs::read(
-            kept.join(vault_layout::HELD_CONVERSATIONS)
-                .join(vault_layout::database_path(Db::AgentHistoryEvidence))
-        )
-        .unwrap(),
-        bytes
-    );
-    assert_eq!(fs::read(evidence(&f)).unwrap(), b"new original");
-}
 
 #[test]
 fn damaged_identity_hint_cannot_hide_other_verified_conversations() {
@@ -393,118 +343,8 @@ fn damaged_identity_hint_cannot_hide_other_verified_conversations() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn round3_held_evidence_survives_quit_and_is_a_verified_repair_source() {
-    let f = Fixture::new(false);
-    let _corpus = Corpus::seed(&f);
-    let vault = f.vault();
-    vault.store().pause().unwrap().checkpoint().unwrap();
-    fs::remove_file(evidence(&f)).unwrap();
-    vault_core::maintenance::reconcile(&vault).unwrap();
-    assert!(vault.retry_conversations().is_err());
-    f.session.close_vault().unwrap();
-    let vault = f.reopen(false);
-    let copies = vault_core::maintenance::list_snapshots(vault.paths()).unwrap();
-    let copy = copies
-        .iter()
-        .find(|c| c.conversations_unreadable)
-        .expect("no durable held evidence after quit");
-    let source = std::path::Path::new(&copy.path);
-    let plan = preview(&vault, Some(source), None).unwrap();
-    assert_eq!(plan.conversations, "4");
-    let installed = execute(&vault, Some(source), None, &plan.token, Default::default()).unwrap();
-    assert_eq!(sessions(&installed.vault.agent_history().unwrap()).len(), 4);
-}
 
-#[cfg(unix)]
-#[test]
-fn round3_current_evidence_after_retry_includes_later_backup() {
-    let f = Fixture::new(false);
-    let _corpus = Corpus::seed(&f);
-    let v = f.vault();
-    let good = f.sandbox.path().join("good");
-    vault_core::maintenance::snapshot(&v, &good).unwrap();
-    fs::remove_file(evidence(&f)).unwrap();
-    vault_core::maintenance::reconcile(&v).unwrap();
-    assert!(v.retry_conversations().is_err());
-    fs::copy(good.join(vault_layout::database_path(Db::AgentHistoryEvidence)), evidence(&f))
-        .unwrap();
-    v.retry_conversations().unwrap();
-    let root = f.sandbox.path().join("late");
-    let path = root.join("projects/p/late.jsonl");
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, r#"{"type":"user","sessionId":"late","uuid":"u","cwd":"/synthetic/late","timestamp":"2026-11-19T01:00:00Z","message":{"role":"user","content":"later backup lateuniqueneedle"}}
-"#).unwrap();
-    v.agent_history()
-        .unwrap()
-        .backup(
-            &[SourceRoot { root, harness: agent_history::Harness::ClaudeCode }],
-            &Default::default(),
-        )
-        .unwrap();
-    let search = agent_history::search::SearchQuery {
-        text: "lateuniqueneedle".into(),
-        harness: None,
-        project_path: None,
-        limit: 10,
-    };
-    let original = v.agent_history().unwrap();
-    original.synchronize_search().unwrap();
-    let saved = original.search(&search).unwrap();
-    assert_eq!(saved.total, 1);
-    let saved_id = saved.items[0].session_id.clone();
-    drop(original);
-    fs::remove_file(path).unwrap();
-    fs::remove_file(f.root.join(vault_layout::database_path(Db::AgentHistoryReadModel))).unwrap();
-    vault_core::maintenance::reconcile(&v).unwrap();
-    let plan = preview(&v, None, None).unwrap();
-    assert_eq!(plan.conversations, "5");
-    let repaired = execute(&v, None, None, &plan.token, Default::default()).unwrap();
-    let archive = repaired.vault.agent_history().unwrap();
-    archive.synchronize_search().unwrap();
-    let found = archive.search(&search).unwrap();
-    assert_eq!(found.total, 1);
-    assert_eq!(found.items[0].session_id, saved_id);
-    let late = archive
-        .list_sessions(&Default::default())
-        .unwrap()
-        .items
-        .into_iter()
-        .find(|s| s.source_id == saved_id)
-        .expect("the later backup was lost");
-    let mut raw = Vec::new();
-    archive.write_raw(late.revision_id, &mut raw).unwrap();
-    assert!(String::from_utf8(raw).unwrap().contains("later backup"));
-    let relative = vault_layout::database_path(Db::AgentHistoryEvidence);
-    assert_eq!(
-        fs::read(
-            repaired
-                .previous_files
-                .join(vault_layout::HELD_CONVERSATIONS)
-                .join("older-1")
-                .join(relative)
-        )
-        .unwrap(),
-        fs::read(good.join(relative)).unwrap()
-    );
-}
 
-#[cfg(unix)]
-#[test]
-fn round3_access_retry_keeps_active_unticketed_data() {
-    use std::os::unix::fs::PermissionsExt;
-    let f = Fixture::new(false);
-    let _corpus = Corpus::seed(&f);
-    let v = f.vault();
-    fs::set_permissions(evidence(&f), fs::Permissions::from_mode(0o000)).unwrap();
-    assert!(vault_core::maintenance::reconcile(&v).unwrap().conversations_unreadable);
-    let listed = serde_json::to_value(vault_worker::data_kinds::list(&f.session).unwrap()).unwrap();
-    fs::set_permissions(evidence(&f), fs::Permissions::from_mode(0o600)).unwrap();
-    assert_eq!(listed["kinds"][1]["failure"]["reason"], "access-denied");
-    v.retry_conversations().unwrap();
-    assert_eq!(sessions(&v.agent_history().unwrap()).len(), 4);
-}
 
 #[test]
 fn round3_partial_latest_optional_hints_and_mirror_only_marks() {
@@ -656,70 +496,7 @@ fn round3_immutable_verification_precedes_lease() {
     assert_reader_repaired(&f.vault(), &pi, &other);
 }
 
-#[cfg(unix)]
-#[test]
-fn round3_mirror_marks_need_a_matching_model_and_a_recovered_identity() {
-    for rejected in [false, true] {
-        let f = Fixture::new(false);
-        let _corpus = Corpus::seed(&f);
-        let id: String = f
-            .vault()
-            .store()
-            .read(Db::AgentHistoryReadModel, |s| {
-                s.query_one(
-                    "SELECT conversation_id FROM ah_sessions WHERE harness='pi' LIMIT 1",
-                    (),
-                    |r| Ok(r.get(0)?),
-                )
-            })
-            .unwrap();
-        f.session.close_vault().unwrap();
-        let db = rusqlite::Connection::open(evidence(&f)).unwrap();
-        db.execute("DROP TABLE ah_user_state", []).unwrap();
-        drop(db);
-        let path = f.root.join(vault_layout::database_path(Db::AgentHistoryReadModel));
-        let model = rusqlite::Connection::open(path).unwrap();
-        model
-            .execute(
-                "INSERT OR REPLACE INTO ah_user_state VALUES(?1,1,0,NULL,'readable mirror')",
-                [&id],
-            )
-            .unwrap();
-        if rejected {
-            model.execute("UPDATE ah_pair_seal SET ticket=lower(hex(randomblob(32)))", []).unwrap();
-        }
-        drop(model);
-        let v = f.reopen(false);
-        if !rejected {
-            v.store().pause().unwrap().checkpoint().unwrap();
-            fs::remove_file(evidence(&f)).unwrap();
-            vault_core::maintenance::reconcile(&v).unwrap();
-        }
-        let plan = preview(&v, None, None).unwrap();
-        let out = execute(&v, None, None, &plan.token, Default::default()).unwrap();
-        let pi = sessions(&out.vault.agent_history().unwrap())["pi"].clone();
-        assert_eq!(pi["starred"], !rejected, "mirror rejected={rejected}");
-    }
-}
 
-#[cfg(unix)]
-#[test]
-fn round3_execute_names_newly_inaccessible_member() {
-    use std::os::unix::fs::PermissionsExt;
-    let f = Fixture::new(false);
-    let v = broken(&f);
-    let plan = preview(&v, None, None).unwrap();
-    let path = evidence(&f);
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-    let err = execute(&v, None, None, &plan.token, Default::default()).err().unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-    assert!(
-        format!("{err:#}").contains("conversation-preservation-failed")
-            && format!("{err:#}").contains("agent-history.db"),
-        "{err:#}"
-    );
-    assert_eq!(fs::read(path).unwrap(), b"generation A");
-}
 
 #[test]
 fn round3_missing_public_inventory_uses_evidence_and_reports_unknown_when_neither_works() {
@@ -749,35 +526,6 @@ fn round3_missing_public_inventory_uses_evidence_and_reports_unknown_when_neithe
     }
 }
 
-#[cfg(unix)]
-#[test]
-fn round3_close_refused_until_the_only_handle_is_durable() {
-    let f = Fixture::new(true);
-    let _corpus = Corpus::seed(&f);
-    let v = f.vault();
-    v.store().pause().unwrap().checkpoint().unwrap();
-    let copies = v.paths().artifact_path(vault_layout::ArtifactId::NativeSnapshots);
-    if copies.exists() {
-        fs::remove_dir(&copies).unwrap();
-    }
-    fs::create_dir_all(copies.parent().unwrap()).unwrap();
-    fs::write(&copies, b"blocks publication").unwrap();
-    fs::remove_file(evidence(&f)).unwrap();
-    assert!(f.session.close_vault().is_err());
-    assert!(f.session.current_vault().is_some());
-    fs::remove_file(copies).unwrap();
-    f.session.close_vault().unwrap();
-    let vault = f.reopen(true);
-    let listed = vault_core::maintenance::list_snapshots(vault.paths()).unwrap();
-    assert_eq!(listed.len(), 1);
-    assert!(listed[0].encrypted);
-    assert_eq!(
-        preview(&vault, Some(std::path::Path::new(&listed[0].path)), Some(PASSWORD))
-            .unwrap()
-            .conversations,
-        "4"
-    );
-}
 
 // Damage a published reader version while its retained transcript remains intact.
 fn damage_pi_reader(v: &Vault) -> (String, Vec<ReaderPublication>) {
@@ -962,81 +710,8 @@ fn reader_repair_flag_and_events_follow_a_parked_backup_and_repair() {
     assert_reader_repaired(&f.vault(), &pi, &healthy);
 }
 
-#[cfg(unix)]
-#[test]
-fn idle_owner_waits_for_the_unlocked_shell_before_preserving() {
-    let f = Fixture::new(false);
-    let _corpus = Corpus::seed(&f);
-    let v = f.vault();
-    v.store().pause().unwrap().checkpoint().unwrap();
-    let original = fs::read(evidence(&f)).unwrap();
-    fs::remove_file(evidence(&f)).unwrap();
 
-    // Two intervals of the former one-second watcher, without a window event or SQL job.
-    std::thread::sleep(std::time::Duration::from_millis(2200));
-    let copies = || vault_core::maintenance::list_snapshots(v.paths()).unwrap();
-    assert!(!copies().iter().any(|s| s.source_op == "heldGeneration"));
-    vault_worker::data_kinds::list(&f.session).unwrap();
-    let saved = copies().into_iter().find(|s| s.source_op == "heldGeneration").unwrap();
-    let path = std::path::Path::new(&saved.path)
-        .join(vault_layout::HELD_CONVERSATIONS)
-        .join(vault_layout::database_path(Db::AgentHistoryEvidence));
-    assert_eq!(fs::read(path).unwrap(), original);
-}
 
-#[cfg(unix)]
-#[test]
-fn conversation_write_preserves_unlinked_sibling_before_running() {
-    let f = Fixture::new(false);
-    let _corpus = Corpus::seed(&f);
-    let v = f.vault();
-    v.store().pause().unwrap().checkpoint().unwrap();
-    let original = fs::read(evidence(&f)).unwrap();
-    fs::remove_file(evidence(&f)).unwrap();
-
-    let result = v.store().write(
-        Db::AgentHistoryReadModel,
-        vault_store::Priority::Interactive,
-        |_| -> vault_store::Result<()> { panic!("write ran against a displaced group") },
-    );
-    assert!(
-        matches!(result, Err(vault_store::Error::Open(reason)) if reason.role == Db::AgentHistoryEvidence)
-    );
-    let copies = vault_core::maintenance::list_snapshots(v.paths()).unwrap();
-    let saved = copies.iter().find(|s| s.source_op == "heldGeneration").unwrap();
-    let path = std::path::Path::new(&saved.path)
-        .join(vault_layout::HELD_CONVERSATIONS)
-        .join(vault_layout::database_path(Db::AgentHistoryEvidence));
-    assert_eq!(fs::read(path).unwrap(), original);
-}
-
-#[cfg(unix)]
-#[test]
-fn round3_bulk_prune_cannot_sweep_a_newly_published_held_copy() {
-    let f = Fixture::new(false);
-    let _corpus = Corpus::seed(&f);
-    let vault = f.vault();
-    vault.store().pause().unwrap().checkpoint().unwrap();
-    let paths = vault.paths();
-    vault_core::maintenance::prune(
-        &vault,
-        &vault_core::RetentionPruneRequest {
-            bucket_ids: vec!["snapshots".into(), "staging".into()],
-            ..Default::default()
-        },
-        || {
-            let reviewed = vault_core::maintenance::list_snapshots(paths)?;
-            fs::remove_file(evidence(&f))?;
-            vault.check_available_files()?;
-            Ok(reviewed)
-        },
-        &Default::default(),
-    )
-    .unwrap();
-    let copies = vault_core::maintenance::list_snapshots(paths).unwrap();
-    assert_eq!(copies.len(), 1);
-    assert_eq!(copies[0].source_op, "heldGeneration");
-}
 
 #[test]
 fn identical_pi_content_is_whole_when_either_physical_revision_is_damaged() {

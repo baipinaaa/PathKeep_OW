@@ -24,16 +24,10 @@ const BROWSING_AND_ASK: [&str; 4] = [
 ];
 
 /// The number the file system gives the file at `relative`: the same before and after means the
-/// same file, not a copy put in its place. The inode on Unix; on Windows the file index, not the
-/// creation time, which NTFS gives a file made under a name another left moments before.
+/// same file, not a copy put in its place: the file index, not the creation time, which NTFS
+/// gives a file made under a name another left moments before.
 fn file_number(paths: &ProjectPaths, relative: &str) -> u64 {
     let path = paths.app_root.join(relative);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        std::fs::metadata(path).unwrap().ino()
-    }
-    #[cfg(windows)]
     {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Storage::FileSystem::{

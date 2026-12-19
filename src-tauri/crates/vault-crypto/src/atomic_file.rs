@@ -76,13 +76,7 @@ pub(crate) fn sync_parent_directory(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Fsyncs a directory, so the entries created or renamed in it survive a power cut.
-#[cfg(unix)]
-pub(crate) fn sync_directory(dir: &Path) -> io::Result<()> {
-    std::fs::File::open(dir)?.sync_all()
-}
-
-#[cfg(not(unix))]
+/// Windows cannot fsync a directory; `MoveFileEx` write-through handles durability.
 pub(crate) fn sync_directory(_dir: &Path) -> io::Result<()> {
     Ok(())
 }

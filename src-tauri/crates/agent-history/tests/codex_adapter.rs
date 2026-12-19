@@ -256,26 +256,6 @@ fn reference_work_is_bounded_by_target_bytes_as_well_as_count() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn literal_backslash_in_a_native_filename_is_not_rewritten_as_a_separator() {
-    let directory = TempDir::new().unwrap();
-    fs::create_dir(directory.path().join("sessions")).unwrap();
-    fs::write(directory.path().join("sessions/rollout\\name.jsonl"), b"{}\n").unwrap();
-    let mut captured = Vec::new();
-    adapter(Harness::Codex)
-        .discover(
-            &SourceRoot { harness: Harness::Codex, root: directory.path().into() },
-            &mut |artifact| {
-                captured.push(artifact);
-                Ok(())
-            },
-            &mut Vec::new(),
-        )
-        .unwrap();
-    assert_eq!(captured.len(), 1);
-    assert_eq!(captured[0].relative_path, "sessions/rollout\\name.jsonl");
-}
 
 #[test]
 fn discovery_captures_compressed_archives_metadata_and_assets_without_credentials() {

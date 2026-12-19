@@ -17,23 +17,6 @@ pub(super) enum Damage {
     Header,
     Directory,
     Missing,
-    #[cfg(unix)]
-    Unreadable,
-    Migration,
-}
-
-pub(super) const DAMAGE: &[Damage] = &[
-    Damage::FirstPageBit,
-    Damage::FirstPageGarbage,
-    Damage::LaterPageGarbage,
-    Damage::Truncated,
-    Damage::Header,
-    Damage::Directory,
-    Damage::Missing,
-    #[cfg(unix)]
-    Damage::Unreadable,
-    Damage::Migration,
-];
 
 pub(super) fn spoil(fixture: &Fixture, db: Db, damage: Damage) {
     // Re-run an existing DDL step against its already-created schema. This reaches the real
@@ -109,16 +92,7 @@ pub(super) fn spoil(fixture: &Fixture, db: Db, damage: Damage) {
             fs::create_dir(path).unwrap();
         }
         Damage::Missing => fs::remove_file(path).unwrap(),
-        #[cfg(unix)]
-        Damage::Unreadable => {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-            assert_eq!(
-                fs::File::open(path).unwrap_err().kind(),
-                std::io::ErrorKind::PermissionDenied
-            );
-        }
-        Damage::Migration => {}
+                Damage::Migration => {}
     }
 }
 
