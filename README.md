@@ -9,6 +9,7 @@
 - 按关键词搜索标题与网址（SQLite `LIKE`，支持 `%`、`_` 转义）
 - 按浏览器、时间范围（今天 / 近 7 天 / 近 30 天 / 近 90 天 / 自定义日期）筛选
 - 查看单条记录的标题、完整网址、访问时间、浏览器配置和数据源路径
+- 在系统默认浏览器中打开记录，或复制完整网址
 - 分页加载历史结果
 - 清空本地索引（不会删除浏览器原始历史）
 
@@ -59,7 +60,10 @@ PathKeep_Lite/
 │  ├─ App.tsx                   主界面（搜索、筛选、列表、详情）
 │  ├─ api.ts                    Tauri invoke 封装
 │  ├─ types.ts                  前后端数据结构
-│  └─ styles.css                界面样式
+│  ├─ index.css                 原版设计 tokens 与 Tailwind 样式
+│  ├─ components/               应用外壳与 UI 基础组件
+│  ├─ features/                 历史记录、筛选、详情与来源页面
+│  └─ lib/                      主题、图标、运行时与 class 合并工具
 └─ src-tauri/                   Tauri / Rust 后端
    ├─ src/discovery.rs          发现 Windows 浏览器历史数据库
    ├─ src/import.rs             只读快照导入与时间格式转换

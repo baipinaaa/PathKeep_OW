@@ -27,3 +27,7 @@ export function getStats(): Promise<Stats> {
 export function clearLocalIndex(): Promise<void> {
   return invoke<void>('clear_local_index');
 }
+
+export function openExternalUrl(url: string): Promise<void> {
+  return invoke<void>('open_external_url', { url });
+}

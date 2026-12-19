@@ -1,6 +1,6 @@
 [package]
 name = "pathkeep-lite"
-version = "0.1.1"
+version = "0.1.2"
 description = "A lightweight local browser history search app"
 authors = ["PathKeep Lite"]
 edition = "2021"
@@ -21,3 +21,6 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

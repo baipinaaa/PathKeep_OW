@@ -1,0 +1,190 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.75rem;
+
+  --wall: radial-gradient(
+    120% 90% at 20% 10%,
+    #dfe9f7 0%,
+    #e9eef6 40%,
+    #f7e6dc 85%,
+    #f3d9cb 100%
+  );
+  --window: rgb(250 250 252 / 0.62);
+  --panel: rgb(255 255 255 / 0.66);
+
+  --background: #f6f6f8;
+  --foreground: #0a0a0b;
+  --card: rgb(255 255 255 / 0.78);
+  --card-foreground: #0a0a0b;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0b;
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
+  --secondary: rgb(15 15 30 / 0.045);
+  --secondary-foreground: #18181b;
+  --muted: rgb(15 15 30 / 0.045);
+  --muted-foreground: #6b6b74;
+  --accent: rgb(15 15 30 / 0.06);
+  --accent-foreground: #0a0a0b;
+  --destructive: oklch(0.6 0.2 25);
+  --border: rgb(15 15 30 / 0.08);
+  --input: rgb(15 15 30 / 0.12);
+  --ring: oklch(0.7 0.17 48 / 0.55);
+
+  --brand: oklch(0.7 0.17 48);
+  --brand-soft: oklch(0.7 0.17 48 / 0.12);
+  --green: oklch(0.62 0.15 150);
+  --red: oklch(0.6 0.2 25);
+
+  --shadow-card: 0 1px 2px rgb(15 15 30 / 0.06), 0 1px 1px rgb(15 15 30 / 0.03);
+  --shadow-float:
+    0 12px 32px rgb(15 15 30 / 0.14), 0 2px 6px rgb(15 15 30 / 0.06);
+}
+
+.dark {
+  --wall: radial-gradient(
+    120% 90% at 30% 10%,
+    #2a2840 0%,
+    #1a1a2a 45%,
+    #1f1622 80%,
+    #2a1a1c 100%
+  );
+  --window: rgb(24 24 34 / 0.62);
+  --panel: rgb(30 30 42 / 0.55);
+
+  --background: #17171f;
+  --foreground: #f4f4f5;
+  --card: rgb(255 255 255 / 0.055);
+  --card-foreground: #f4f4f5;
+  --popover: #22222e;
+  --popover-foreground: #f4f4f5;
+  --primary: #f4f4f5;
+  --primary-foreground: #18181b;
+  --secondary: rgb(255 255 255 / 0.05);
+  --secondary-foreground: #f4f4f5;
+  --muted: rgb(255 255 255 / 0.05);
+  --muted-foreground: #a1a1aa;
+  --accent: rgb(255 255 255 / 0.07);
+  --accent-foreground: #f4f4f5;
+  --destructive: oklch(0.68 0.18 25);
+  --border: rgb(255 255 255 / 0.08);
+  --input: rgb(255 255 255 / 0.12);
+  --ring: oklch(0.74 0.16 50 / 0.55);
+
+  --brand: oklch(0.74 0.16 50);
+  --brand-soft: oklch(0.74 0.16 50 / 0.16);
+  --green: oklch(0.72 0.13 150);
+  --red: oklch(0.68 0.18 25);
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-float: 0 16px 40px rgb(0 0 0 / 0.45);
+}
+
+@theme inline {
+  --font-sans:
+    'Geist Variable', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei',
+    system-ui, sans-serif;
+  --font-mono:
+    'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-window: var(--window);
+  --color-panel: var(--panel);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-green: var(--green);
+  --color-red: var(--red);
+
+  --shadow-card: var(--shadow-card);
+  --shadow-float: var(--shadow-float);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  html {
+    overflow: hidden;
+    background: var(--wall);
+  }
+
+  body {
+    @apply text-foreground font-sans antialiased;
+    overflow: hidden;
+    background: var(--wall);
+    font-size: 14px;
+  }
+
+  button,
+  [role='button'] {
+    cursor: default;
+  }
+
+  ::selection {
+    background: oklch(0.7 0.17 48 / 0.22);
+  }
+}
+
+@layer utilities {
+  .thin-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(15 15 30 / 0.18) transparent;
+  }
+
+  .dark .thin-scrollbar {
+    scrollbar-color: rgb(255 255 255 / 0.16) transparent;
+  }
+
+  .thin-scrollbar::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .thin-scrollbar::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
+    background-color: rgb(15 15 30 / 0.18);
+  }
+
+  .dark .thin-scrollbar::-webkit-scrollbar-thumb {
+    background-color: rgb(255 255 255 / 0.16);
+  }
+}

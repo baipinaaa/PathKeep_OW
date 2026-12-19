@@ -77,6 +77,53 @@ fn get_stats(app: AppHandle) -> Result<Stats, String> {
 }
 
 #[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    open_url_in_default_browser(&url)
+}
+
+fn normalize_external_url(url: &str) -> Result<&str, String> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return Err("仅支持打开 http 或 https 链接".to_string());
+    }
+    if trimmed.chars().any(|ch| ch.is_control()) {
+        return Err("链接包含无效控制字符".to_string());
+    }
+    Ok(trimmed)
+}
+
+#[cfg(windows)]
+fn open_url_in_default_browser(url: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let target = normalize_external_url(url)?;
+    let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+    let target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (result as isize) <= 32 {
+        Err("无法调用系统默认浏览器".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn open_url_in_default_browser(_url: &str) -> Result<(), String> {
+    Err("PathKeep Lite 仅支持 Windows".to_string())
+}
+
+#[tauri::command]
 fn clear_local_index(app: AppHandle) -> Result<(), String> {
     let store = open_store(&app)?;
     store.clear()
@@ -89,7 +136,8 @@ pub fn run() {
             import_browser_history,
             search_history,
             get_stats,
-            clear_local_index
+            clear_local_index,
+            open_external_url
         ])
         .run(tauri::generate_context!())
         .expect("PathKeep Lite 启动失败");
